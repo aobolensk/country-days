@@ -2391,9 +2391,6 @@
     const main = document.createElement("div");
     main.className = "stay-main";
 
-    const top = document.createElement("div");
-    top.className = "stay-topline";
-
     const country = document.createElement("h3");
     const placeName = canonicalPlaceName(stay.country);
     country.textContent = placeName;
@@ -2406,6 +2403,7 @@
     route.className = "stay-route";
 
     const start = document.createElement("span");
+    start.className = "route-start";
     start.textContent = formatDate(stay.startDate);
 
     const line = document.createElement("span");
@@ -2432,6 +2430,7 @@
     line.appendChild(days);
 
     const end = document.createElement("span");
+    end.className = "route-end";
     end.textContent = stay.endDate ? formatDate(stay.endDate) : "Ongoing";
 
     const meta = document.createElement("div");
@@ -2442,8 +2441,6 @@
 
     const actions = document.createElement("div");
     actions.className = "stay-actions";
-    const actionWrap = document.createElement("div");
-    actionWrap.className = "row-actions";
 
     const edit = document.createElement("button");
     edit.className = "button ghost compact stay-action-button";
@@ -2463,12 +2460,9 @@
     remove.appendChild(createActionIcon("M4 7h16M10 11v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3"));
     remove.addEventListener("click", () => deleteStay(stay));
 
-    actionWrap.append(edit, remove);
-    actions.appendChild(actionWrap);
-
-    top.append(country, pill, actions);
+    actions.append(edit, remove);
     route.append(start, line, end);
-    main.append(top, route);
+    main.append(country, pill, actions, route);
     if (stay.notes) {
       meta.appendChild(notes);
       main.appendChild(meta);
