@@ -2391,6 +2391,9 @@
     const main = document.createElement("div");
     main.className = "stay-main";
 
+    const heading = document.createElement("div");
+    heading.className = "stay-heading";
+
     const country = document.createElement("h3");
     const placeName = canonicalPlaceName(stay.country);
     country.textContent = placeName;
@@ -2461,8 +2464,9 @@
     remove.addEventListener("click", () => deleteStay(stay));
 
     actions.append(edit, remove);
+    heading.append(country, actions);
     route.append(start, line, end);
-    main.append(country, pill, actions, route);
+    main.append(heading, pill, route);
     if (stay.notes) {
       meta.appendChild(notes);
       main.appendChild(meta);

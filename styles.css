@@ -1297,6 +1297,10 @@ select {
   min-width: 0;
 }
 
+.stay-heading {
+  display: contents;
+}
+
 .stay-route,
 .stay-meta {
   display: flex;
@@ -1743,20 +1747,25 @@ select {
   }
 
   .stay-main {
-    grid-template-columns: max-content minmax(0, 1fr) auto;
     grid-template-areas:
-      "country country actions"
-      "start end status"
+      "heading heading heading"
+      "start status end"
       "duration duration duration";
     column-gap: 4px;
   }
 
-  .stay-card h3 {
-    margin-left: 54px;
+  .stay-heading {
+    display: grid;
+    grid-area: heading;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "country actions";
+    align-items: center;
+    gap: 4px;
+    padding-left: 54px;
   }
 
   .status-pill {
-    justify-self: end;
+    justify-self: center;
   }
 
   .stay-route {
@@ -1771,6 +1780,7 @@ select {
 
   .route-end {
     grid-area: end;
+    justify-self: end;
   }
 
   .route-line {
