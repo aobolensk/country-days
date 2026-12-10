@@ -383,7 +383,7 @@ test("automatic sync runs after edits without requesting fresh authorization", a
   assert.equal(target.window.authorizationRequests, 1);
 });
 
-test("the service worker never caches authenticated or Google sync requests", () => {
+test("the service worker bypasses authenticated requests, Google sync, and OpenStreetMap tiles", () => {
   const handlers = {};
   vm.runInNewContext(readFileSync(resolve(__dirname, "../service-worker.js"), "utf8"), {
     self: { addEventListener: (name, handler) => { handlers[name] = handler; } }, URL
@@ -391,11 +391,12 @@ test("the service worker never caches authenticated or Google sync requests", ()
   for (const request of [
     new Request("https://www.googleapis.com/drive/v3/files"),
     new Request("https://accounts.google.com/gsi/client"),
+    new Request("https://vector.openstreetmap.org/shortbread_v1/0/0/0.mvt"),
     new Request("https://example.com/private", { headers: { Authorization: "Bearer sensitive" } }),
     new Request("https://example.com/private", { cache: "no-store" }),
     new Request("https://www.googleapis.com/upload/drive/v3/files", { method: "POST" })
   ]) {
-    handlers.fetch({ request, respondWith: () => assert.fail("Sensitive request reached the offline cache") });
+    handlers.fetch({ request, respondWith: () => assert.fail(`Request reached the offline cache: ${request.url}`) });
   }
 });
 

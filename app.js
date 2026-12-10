@@ -6,17 +6,21 @@
   const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
   const DB_NAME = "country-days-db";
   const MAP_DATA_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_map_units.geojson";
+  const OSM_TILEJSON_URL = "https://vector.openstreetmap.org/shortbread_v1/tilejson.json";
   const MIN_MAP_ZOOM = 1;
-  const MAX_MAP_ZOOM = 36;
-  const MAP_ZOOM_STEP = 0.25;
-  const MAP_VIEWBOX_WIDTH = 1000;
-  const MAP_VIEWBOX_HEIGHT = 520;
+  const MAX_OUTLINE_ZOOM = 36;
+  const MAX_BASEMAP_ZOOM = 12;
+  const MAP_TILE_SIZE = 512;
+  const MAP_ZOOM_STEP = Math.SQRT2;
+  const MAP_WORLD_SIZE = 1000;
+  const MAP_HOME_Y = 440;
   const MAP_MARKER_RADIUS = 4.5;
   const MAP_MARKER_FADE_START_PX = 7;
   const MAP_MARKER_FADE_END_PX = 16;
   const MAP_WHEEL_ZOOM_RATE = 0.0015;
   const MAP_TRACKPAD_ZOOM_RATE = 0.004;
   const MAP_TRACKPAD_DELTA_LIMIT = 60;
+  const MAP_PINCH_ZOOM_GAIN = 2;
 
   const COUNTRIES = [
     "Afghanistan",
@@ -615,16 +619,20 @@
     mapLoading: false,
     mapCountry: "",
     mapZoom: 1,
-    mapCenterX: MAP_VIEWBOX_WIDTH / 2,
-    mapCenterY: MAP_VIEWBOX_HEIGHT / 2,
-    mapPan: null,
-    mapPanMoved: false,
+    mapCenterX: MAP_WORLD_SIZE / 2,
+    mapCenterY: MAP_HOME_Y,
+    mapPointers: new Map(),
+    mapGesture: null,
+    mapGestureMoved: false,
+    mapTrackpadScale: null,
     mapTotals: new Map(),
     toastTimer: null
   };
 
   let db;
   let syncEngine;
+  let mapBasemap;
+  let mapBasemapRequested = false;
   let editingStay = null;
   let syncStatus = {};
 
@@ -718,12 +726,15 @@
     els.dashboardLink = document.getElementById("dashboardLink");
     els.mapLink = document.getElementById("mapLink");
     els.mapCanvas = document.getElementById("mapCanvas");
+    els.mapBasemap = document.getElementById("mapBasemap");
+    els.mapBasemapCredit = document.getElementById("mapBasemapCredit");
     els.mapSummary = document.getElementById("mapSummary");
     els.mapMessage = document.getElementById("mapMessage");
     els.mapRetryButton = document.getElementById("mapRetryButton");
     els.mapCountrySelect = document.getElementById("mapCountrySelect");
     els.mapZoomOut = document.getElementById("mapZoomOut");
     els.mapZoomIn = document.getElementById("mapZoomIn");
+    els.mapResetView = document.getElementById("mapResetView");
     els.mapCountryTitle = document.getElementById("mapCountryTitle");
     els.mapCountryDetail = document.getElementById("mapCountryDetail");
     els.mapYearBreakdown = document.getElementById("mapYearBreakdown");
@@ -755,15 +766,14 @@
       }
     });
     els.mapRetryButton.addEventListener("click", loadMap);
-    els.mapZoomOut.addEventListener("click", () => setMapZoom(state.mapZoom - MAP_ZOOM_STEP));
-    els.mapZoomIn.addEventListener("click", () => setMapZoom(state.mapZoom + MAP_ZOOM_STEP));
+    els.mapZoomOut.addEventListener("click", () => moveMapView(state.mapZoom / MAP_ZOOM_STEP));
+    els.mapZoomIn.addEventListener("click", () => moveMapView(state.mapZoom * MAP_ZOOM_STEP));
+    els.mapResetView.addEventListener("click", resetMapView);
     els.mapCountrySelect.addEventListener("change", (event) => {
       selectMapCountry(event.target.value);
     });
     els.mapCanvas.addEventListener("click", (event) => {
-      if (state.mapPanMoved) {
-        state.mapPanMoved = false;
-        event.preventDefault();
+      if (state.mapGestureMoved && event.detail) {
         return;
       }
       const place = event.target.closest(".map-country");
@@ -771,18 +781,19 @@
         selectMapCountry(place.dataset.place);
       }
     });
-    els.mapCanvas.addEventListener("pointerdown", startMapPan);
-    els.mapCanvas.addEventListener("pointermove", moveMapPan);
-    els.mapCanvas.addEventListener("pointerup", endMapPan);
-    els.mapCanvas.addEventListener("pointercancel", endMapPan);
-    els.mapCanvas.addEventListener("wheel", zoomMapWithWheel, { passive: false });
-    els.mapCanvas.addEventListener("keydown", (event) => {
-      const place = event.target.closest(".map-country.recorded");
-      if (place && (event.key === "Enter" || event.key === " ")) {
-        event.preventDefault();
-        selectMapCountry(place.dataset.place);
-      }
+    els.mapCanvas.addEventListener("pointerdown", startMapGesture);
+    els.mapCanvas.addEventListener("pointermove", moveMapGesture);
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach((type) => {
+      els.mapCanvas.addEventListener(type, endMapGesture);
     });
+    els.mapCanvas.addEventListener("dblclick", (event) => {
+      moveMapView(state.mapZoom * 2, { x: event.clientX, y: event.clientY });
+    });
+    els.mapCanvas.addEventListener("wheel", zoomMapWithWheel, { passive: false });
+    ["gesturestart", "gesturechange", "gestureend"].forEach((type) => {
+      els.mapCanvas.addEventListener(type, zoomMapWithTrackpadGesture, { passive: false });
+    });
+    els.mapCanvas.addEventListener("keydown", useMapKeyboard);
     ["pointerover", "focusin"].forEach((type) => {
       els.mapCanvas.addEventListener(type, (event) => {
         const place = event.target.closest(".map-country");
@@ -1407,57 +1418,20 @@
     }
 
     const project = ([longitude, latitude]) => {
-      const radians = Math.PI / 180;
-      const lambda = longitude * radians;
-      const phi = latitude * radians;
-      const theta = Math.asin(Math.sqrt(3) / 2 * Math.sin(phi));
-      const theta2 = theta * theta;
-      const theta3 = theta2 * theta;
-      const theta6 = theta3 * theta3;
-      const theta8 = theta6 * theta2;
-      const a1 = 1.340264;
-      const a2 = -0.081106;
-      const a3 = 0.000893;
-      const a4 = 0.003796;
-      const denominator = 3 * (9 * a4 * theta8 + 7 * a3 * theta6 + 3 * a2 * theta2 + a1);
-      const x = 2 * Math.sqrt(3) * lambda * Math.cos(theta) / denominator;
-      const y = a4 * theta8 * theta + a3 * theta6 * theta + a2 * theta3 + a1 * theta;
-      return [500 + 180 * x, 260 - 180 * y];
+      const phi = Math.min(85.051129, Math.max(-85.051129, latitude)) * Math.PI / 180;
+      const y = Math.asinh(Math.tan(phi)) / Math.PI;
+      return [(longitude + 180) * MAP_WORLD_SIZE / 360, (1 - y) * MAP_WORLD_SIZE / 2];
     };
 
-    const formatPoint = ([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`;
-    const linePath = (coordinates, closed = false) => {
-      const path = coordinates.map((coordinate, index) => `${index ? "L" : "M"}${formatPoint(project(coordinate))}`).join("");
-      return `${path}${closed ? "Z" : ""}`;
-    };
-    const outline = [];
-    for (let longitude = -180; longitude <= 180; longitude += 30) {
-      outline.push([longitude, 90]);
-    }
-    for (let latitude = 90; latitude >= -90; latitude -= 5) {
-      outline.push([180, latitude]);
-    }
-    for (let longitude = 180; longitude >= -180; longitude -= 30) {
-      outline.push([longitude, -90]);
-    }
-    for (let latitude = -90; latitude <= 90; latitude += 5) {
-      outline.push([-180, latitude]);
-    }
-
+    const formatPoint = ([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`;
     const graticule = [];
     for (let longitude = -180; longitude <= 180; longitude += 30) {
-      const meridian = [];
-      for (let latitude = -90; latitude <= 90; latitude += 3) {
-        meridian.push([longitude, latitude]);
-      }
-      graticule.push(linePath(meridian));
+      const [x] = project([longitude, 0]);
+      graticule.push(`M${x.toFixed(4)},0V${MAP_WORLD_SIZE}`);
     }
     for (let latitude = -60; latitude <= 60; latitude += 30) {
-      const parallel = [];
-      for (let longitude = -180; longitude <= 180; longitude += 3) {
-        parallel.push([longitude, latitude]);
-      }
-      graticule.push(linePath(parallel));
+      const [, y] = project([0, latitude]);
+      graticule.push(`M0,${y.toFixed(4)}H${MAP_WORLD_SIZE}`);
     }
 
     const places = geojson.features.flatMap((feature) => {
@@ -1500,17 +1474,13 @@
       }];
     });
 
-    return {
-      outline: linePath(outline, true),
-      graticule: graticule.join(""),
-      places
-    };
+    return { graticule: graticule.join(""), places };
   }
 
   function drawWorldMap() {
     const svgNamespace = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(svgNamespace, "svg");
-    svg.setAttribute("viewBox", `0 0 ${MAP_VIEWBOX_WIDTH} ${MAP_VIEWBOX_HEIGHT}`);
+    svg.setAttribute("viewBox", `0 0 ${MAP_WORLD_SIZE} ${MAP_WORLD_SIZE}`);
     svg.setAttribute("class", "world-map");
     svg.setAttribute("role", "group");
     svg.setAttribute("aria-label", "World map of visited, unvisited, and upcoming travel places. Hover on a country for stay details or choose one from the menu.");
@@ -1522,7 +1492,7 @@
       svg.appendChild(path);
       return path;
     };
-    addPath("map-ocean", state.mapData.outline);
+    addPath("map-ocean", `M0,0H${MAP_WORLD_SIZE}V${MAP_WORLD_SIZE}H0Z`);
     addPath("map-graticule", state.mapData.graticule);
     state.mapData.places.forEach((place) => {
       const path = addPath("map-country", place.path);
@@ -1539,56 +1509,120 @@
       const name = mapPlaceLabel(place);
       marker.dataset.name = name;
       marker.dataset.minDimension = place.minDimension;
-      const hitArea = document.createElementNS(svgNamespace, "circle");
-      hitArea.setAttribute("class", "map-marker-hit-area");
-      hitArea.setAttribute("cx", place.point[0]);
-      hitArea.setAttribute("cy", place.point[1]);
-      hitArea.setAttribute("r", String(MAP_MARKER_RADIUS));
-      marker.appendChild(hitArea);
-      const visual = document.createElementNS(svgNamespace, "circle");
-      visual.setAttribute("class", "map-marker-visual");
-      visual.setAttribute("cx", place.point[0]);
-      visual.setAttribute("cy", place.point[1]);
-      visual.setAttribute("r", String(MAP_MARKER_RADIUS));
-      marker.appendChild(visual);
+      for (const className of ["map-marker-hit-area", "map-marker-visual"]) {
+        const circle = document.createElementNS(svgNamespace, "circle");
+        circle.setAttribute("class", className);
+        circle.setAttribute("cx", place.point[0]);
+        circle.setAttribute("cy", place.point[1]);
+        circle.setAttribute("r", String(MAP_MARKER_RADIUS));
+        marker.appendChild(circle);
+      }
       const title = document.createElementNS(svgNamespace, "title");
       title.textContent = name;
       marker.appendChild(title);
       svg.appendChild(marker);
     });
-    els.mapCanvas.replaceChildren(svg);
-    applyMapZoom();
+    els.mapCanvas.replaceChildren(els.mapBasemap, svg);
+    applyMapZoom(svg);
   }
 
-  function setMapZoom(zoom, anchor = null) {
-    const nextZoom = Math.min(MAX_MAP_ZOOM, Math.max(MIN_MAP_ZOOM, zoom));
-    if (nextZoom === state.mapZoom) {
+  async function loadMapBasemap(svg) {
+    mapBasemapRequested = true;
+    try {
+      const { Map: Basemap } = await import("https://unpkg.com/maplibre-gl@6.21.0/dist/maplibre-gl.mjs");
+      const width = svg.clientWidth;
+      if (!width) {
+        mapBasemapRequested = false;
+        return;
+      }
+      mapBasemap = new Basemap({
+        container: els.mapBasemap,
+        interactive: false,
+        attributionControl: false,
+        renderWorldCopies: false,
+        trackResize: false,
+        minZoom: -2,
+        maxZoom: MAX_BASEMAP_ZOOM,
+        ...mapBasemapCamera(width),
+        style: {
+          version: 8,
+          sources: { osm: { type: "vector", url: OSM_TILEJSON_URL } },
+          layers: [
+            { id: "land", type: "background", paint: { "background-color": "#222c39" } },
+            ...["ocean", "water_polygons"].map((layer) => ({
+              id: layer, type: "fill", source: "osm", "source-layer": layer,
+              paint: { "fill-color": "#101b2a" }
+            })),
+            {
+              id: "streets", type: "line", source: "osm", "source-layer": "streets", minzoom: 5,
+              paint: { "line-color": "#8292a3", "line-opacity": 0.65, "line-width": 1 }
+            }
+          ]
+        }
+      });
+      const showBasemap = ({ coord }) => {
+        if (!coord) {
+          return;
+        }
+        els.mapCanvas.classList.add("has-basemap");
+        els.mapBasemapCredit.hidden = false;
+        mapBasemap.off("sourcedata", showBasemap);
+        applyMapZoom(svg);
+      };
+      mapBasemap.on("sourcedata", showBasemap);
+    } catch {
+      // The country map is available without the basemap.
+    }
+  }
+
+  function mapBasemapCamera(width) {
+    const longitude = state.mapCenterX * 360 / MAP_WORLD_SIZE - 180;
+    const latitude = Math.atan(Math.sinh(Math.PI * (1 - 2 * state.mapCenterY / MAP_WORLD_SIZE))) * 180 / Math.PI;
+    return { center: [longitude, latitude], zoom: Math.log2(width * state.mapZoom / MAP_TILE_SIZE) };
+  }
+
+  function maxMapZoom(width) {
+    return els.mapCanvas.classList.contains("has-basemap")
+      ? MAP_TILE_SIZE * 2 ** MAX_BASEMAP_ZOOM / width
+      : MAX_OUTLINE_ZOOM;
+  }
+
+  function moveMapView(zoom, from = null, to = from) {
+    const svg = els.mapCanvas.querySelector(".world-map");
+    if (!svg?.clientWidth) {
       return false;
     }
-    const previousZoom = state.mapZoom;
-    if (anchor && nextZoom > 1) {
-      const svg = els.mapCanvas.querySelector(".world-map");
+    const nextZoom = Math.min(maxMapZoom(svg.clientWidth), Math.max(MIN_MAP_ZOOM, zoom));
+    const zoomChanged = nextZoom !== state.mapZoom;
+    if (!zoomChanged && (!from || (from.x === to.x && from.y === to.y))) {
+      return false;
+    }
+    if (from) {
       const bounds = svg.getBoundingClientRect();
-      const fractionX = (anchor.x - bounds.left) / bounds.width - 0.5;
-      const fractionY = (anchor.y - bounds.top) / bounds.height - 0.5;
-      state.mapCenterX += fractionX * (MAP_VIEWBOX_WIDTH / previousZoom - MAP_VIEWBOX_WIDTH / nextZoom);
-      state.mapCenterY += fractionY * (MAP_VIEWBOX_HEIGHT / previousZoom - MAP_VIEWBOX_HEIGHT / nextZoom);
+      const centerX = bounds.left + bounds.width / 2;
+      const centerY = bounds.top + bounds.height / 2;
+      const unitsBefore = MAP_WORLD_SIZE / (svg.clientWidth * state.mapZoom);
+      const unitsAfter = MAP_WORLD_SIZE / (svg.clientWidth * nextZoom);
+      state.mapCenterX += (from.x - centerX) * unitsBefore - (to.x - centerX) * unitsAfter;
+      state.mapCenterY += (from.y - centerY) * unitsBefore - (to.y - centerY) * unitsAfter;
     }
     state.mapZoom = nextZoom;
-    if (nextZoom <= 1) {
-      state.mapCenterX = MAP_VIEWBOX_WIDTH / 2;
-      state.mapCenterY = MAP_VIEWBOX_HEIGHT / 2;
+    if (zoomChanged) {
+      applyMapZoom(svg);
     } else {
-      constrainMapCenter();
+      renderMapView(svg);
     }
-    applyMapZoom();
     return true;
   }
 
+  function resetMapView() {
+    state.mapZoom = MIN_MAP_ZOOM;
+    state.mapCenterX = MAP_WORLD_SIZE / 2;
+    state.mapCenterY = MAP_HOME_Y;
+    applyMapZoom();
+  }
+
   function zoomMapWithWheel(event) {
-    if (!state.mapData) {
-      return;
-    }
     let delta = event.deltaY;
     if (event.deltaMode === 1) {
       delta *= 16;
@@ -1598,19 +1632,59 @@
     const zoomRate = event.deltaMode === 0 && Math.abs(event.deltaY) < MAP_TRACKPAD_DELTA_LIMIT
       ? MAP_TRACKPAD_ZOOM_RATE
       : MAP_WHEEL_ZOOM_RATE;
-    const nextZoom = state.mapZoom * Math.exp(-delta * zoomRate);
-    if (setMapZoom(nextZoom, { x: event.clientX, y: event.clientY })) {
+    const gain = event.ctrlKey ? MAP_PINCH_ZOOM_GAIN : 1;
+    const nextZoom = state.mapZoom * Math.exp(-delta * zoomRate * gain);
+    if (moveMapView(nextZoom, { x: event.clientX, y: event.clientY }) || (event.ctrlKey && state.mapData)) {
       event.preventDefault();
     }
   }
 
-  function applyMapZoom() {
-    const svg = els.mapCanvas.querySelector(".world-map");
-    if (svg) {
+  function zoomMapWithTrackpadGesture(event) {
+    const { type, scale, clientX, clientY } = event;
+    const trackpad = state.mapPointers.size === 0;
+    const starting = type === "gesturestart" && trackpad && state.mapData;
+    const previousScale = starting ? 1 : state.mapTrackpadScale;
+    if (previousScale === null) {
+      return;
+    }
+    event.preventDefault();
+    if (type !== "gesturechange" || !trackpad) {
+      state.mapTrackpadScale = type === "gestureend" ? null : previousScale;
+      return;
+    }
+    state.mapTrackpadScale = scale;
+    const anchor = Number.isFinite(clientX) && Number.isFinite(clientY) ? { x: clientX, y: clientY } : null;
+    moveMapView(state.mapZoom * (scale / previousScale) ** MAP_PINCH_ZOOM_GAIN, anchor);
+  }
+
+  function useMapKeyboard(event) {
+    const place = event.target.closest(".map-country.recorded");
+    const pan = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[event.key];
+    if (place && (event.key === "Enter" || event.key === " ")) {
+      selectMapCountry(place.dataset.place);
+    } else if (pan) {
+      moveMapView(state.mapZoom, { x: 0, y: 0 }, { x: pan[0], y: pan[1] });
+    } else if (event.key === "+" || event.key === "=") {
+      moveMapView(state.mapZoom * MAP_ZOOM_STEP);
+    } else if (event.key === "-") {
+      moveMapView(state.mapZoom / MAP_ZOOM_STEP);
+    } else if (event.key === "Home") {
+      resetMapView();
+    } else {
+      return;
+    }
+    event.preventDefault();
+  }
+
+  function applyMapZoom(svg = els.mapCanvas.querySelector(".world-map")) {
+    const width = svg?.clientWidth;
+    const zoomLimit = svg ? maxMapZoom(width) : 0;
+    if (width) {
+      state.mapZoom = Math.min(zoomLimit, state.mapZoom);
       renderMapView(svg);
-      const pixelsPerMapUnit = svg.getBoundingClientRect().width / (MAP_VIEWBOX_WIDTH / state.mapZoom);
+      const pixelsPerMapUnit = width * state.mapZoom / MAP_WORLD_SIZE;
+      const radius = String(MAP_MARKER_RADIUS / pixelsPerMapUnit);
       svg.querySelectorAll(".map-marker").forEach((marker) => {
-        const radius = String(MAP_MARKER_RADIUS / state.mapZoom);
         marker.querySelectorAll("circle").forEach((circle) => circle.setAttribute("r", radius));
         const size = Number(marker.dataset.minDimension) * pixelsPerMapUnit;
         const fade = (size - MAP_MARKER_FADE_START_PX) / (MAP_MARKER_FADE_END_PX - MAP_MARKER_FADE_START_PX);
@@ -1618,71 +1692,67 @@
         marker.querySelector(".map-marker-visual").style.opacity = String(opacity);
       });
     }
-    els.mapCanvas.classList.toggle("zoomed", state.mapZoom > 1);
-    els.mapZoomOut.disabled = state.mapZoom <= MIN_MAP_ZOOM;
-    els.mapZoomIn.disabled = state.mapZoom >= MAX_MAP_ZOOM;
+    els.mapCanvas.classList.toggle("zoomed", state.mapZoom > MIN_MAP_ZOOM);
+    els.mapZoomOut.disabled = !svg || state.mapZoom <= MIN_MAP_ZOOM;
+    els.mapZoomIn.disabled = !svg || state.mapZoom >= zoomLimit;
+    els.mapResetView.disabled = !svg;
   }
 
   function renderMapView(svg) {
-    const width = MAP_VIEWBOX_WIDTH / state.mapZoom;
-    const height = MAP_VIEWBOX_HEIGHT / state.mapZoom;
+    const width = MAP_WORLD_SIZE / state.mapZoom;
+    const height = width * svg.clientHeight / svg.clientWidth;
+    const halfHeight = Math.min(height, MAP_WORLD_SIZE) / 2;
+    state.mapCenterX = Math.min(MAP_WORLD_SIZE - width / 2, Math.max(width / 2, state.mapCenterX));
+    state.mapCenterY = Math.min(MAP_WORLD_SIZE - halfHeight, Math.max(halfHeight, state.mapCenterY));
     svg.setAttribute("viewBox", `${state.mapCenterX - width / 2} ${state.mapCenterY - height / 2} ${width} ${height}`);
+    if (mapBasemap) {
+      const camera = mapBasemapCamera(svg.clientWidth);
+      mapBasemap.resize().jumpTo(camera);
+      els.mapCanvas.classList.toggle("detailed", camera.zoom >= 8);
+    } else if (!mapBasemapRequested) {
+      loadMapBasemap(svg);
+    }
   }
 
-  function constrainMapCenter() {
-    const width = MAP_VIEWBOX_WIDTH / state.mapZoom;
-    const height = MAP_VIEWBOX_HEIGHT / state.mapZoom;
-    state.mapCenterX = Math.min(MAP_VIEWBOX_WIDTH - width / 2, Math.max(width / 2, state.mapCenterX));
-    state.mapCenterY = Math.min(MAP_VIEWBOX_HEIGHT - height / 2, Math.max(height / 2, state.mapCenterY));
+  function startMapGesture(event) {
+    if (!state.mapData || event.button !== 0 || state.mapPointers.size >= 2) {
+      return;
+    }
+    state.mapPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    state.mapGestureMoved = state.mapPointers.size === 2;
+    state.mapGesture = mapGesturePosition();
+    event.target.setPointerCapture(event.pointerId);
   }
 
-  function startMapPan(event) {
-    if (state.mapZoom <= 1 || event.button !== 0) {
+  function moveMapGesture(event) {
+    if (!state.mapPointers.has(event.pointerId)) {
       return;
     }
-    state.mapPan = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      centerX: state.mapCenterX,
-      centerY: state.mapCenterY
-    };
-    state.mapPanMoved = false;
-    els.mapCanvas.setPointerCapture(event.pointerId);
+    state.mapPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const from = state.mapGesture;
+    const to = mapGesturePosition();
+    if (!state.mapGestureMoved && Math.hypot(to.x - from.x, to.y - from.y) < 4) {
+      return;
+    }
+    state.mapGestureMoved = true;
+    state.mapGesture = to;
+    const scale = from.distance && to.distance ? to.distance / from.distance : 1;
+    moveMapView(state.mapZoom * scale, from, to);
   }
 
-  function moveMapPan(event) {
-    if (!state.mapPan || event.pointerId !== state.mapPan.pointerId) {
-      return;
+  function endMapGesture(event) {
+    if (state.mapPointers.delete(event.pointerId)) {
+      state.mapGesture = mapGesturePosition();
     }
-    const deltaX = event.clientX - state.mapPan.startX;
-    const deltaY = event.clientY - state.mapPan.startY;
-    if (!state.mapPanMoved && Math.hypot(deltaX, deltaY) < 4) {
-      return;
-    }
-    state.mapPanMoved = true;
-    const svg = els.mapCanvas.querySelector(".world-map");
-    const bounds = svg.getBoundingClientRect();
-    state.mapCenterX = state.mapPan.centerX - deltaX * (MAP_VIEWBOX_WIDTH / state.mapZoom / bounds.width);
-    state.mapCenterY = state.mapPan.centerY - deltaY * (MAP_VIEWBOX_HEIGHT / state.mapZoom / bounds.height);
-    constrainMapCenter();
-    renderMapView(svg);
   }
 
-  function endMapPan(event) {
-    if (!state.mapPan || event.pointerId !== state.mapPan.pointerId) {
-      return;
-    }
-    const wasMoved = state.mapPanMoved;
-    state.mapPan = null;
-    if (els.mapCanvas.hasPointerCapture(event.pointerId)) {
-      els.mapCanvas.releasePointerCapture(event.pointerId);
-    }
-    if (wasMoved) {
-      window.setTimeout(() => {
-        state.mapPanMoved = false;
-      }, 0);
-    }
+  function mapGesturePosition() {
+    const [first, second] = state.mapPointers.values();
+    return second ? {
+      x: (first.x + second.x) / 2,
+      y: (first.y + second.y) / 2,
+      distance: Math.hypot(first.x - second.x, first.y - second.y)
+    } : first;
   }
 
   function renderMap() {

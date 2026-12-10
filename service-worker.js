@@ -35,7 +35,8 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || request.headers.has("Authorization") || request.cache === "no-store"
-    || url.origin === "https://www.googleapis.com" || url.origin === "https://accounts.google.com") {
+    || url.origin === "https://www.googleapis.com" || url.origin === "https://accounts.google.com"
+    || url.origin === "https://vector.openstreetmap.org") {
     return;
   }
 

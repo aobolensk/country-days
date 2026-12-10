@@ -614,15 +614,41 @@ select {
 }
 
 .map-canvas {
+  position: relative;
+  aspect-ratio: 16 / 10;
   min-height: 240px;
+  touch-action: none;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: #0b0e14;
 }
 
-.map-canvas.zoomed {
-  touch-action: none;
+.map-basemap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.map-basemap canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.map-basemap-credit {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  padding: 2px 6px;
+  border-radius: 4px 0 var(--radius) 0;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.map-canvas:focus-visible {
+  outline: 2px solid var(--primary-strong);
+  outline-offset: 2px;
 }
 
 .map-canvas.zoomed .map-country {
@@ -639,7 +665,7 @@ select {
   right: 14px;
   z-index: 1;
   display: grid;
-  width: 42px;
+  width: 46px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -649,8 +675,8 @@ select {
 
 .map-zoom-controls button {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   place-items: center;
   border: 0;
   background: transparent;
@@ -674,11 +700,30 @@ select {
 }
 
 .world-map {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  height: auto;
-  margin-inline: auto;
+  height: 100%;
   background: #101b2a;
+}
+
+.has-basemap .world-map {
+  background: transparent;
+}
+
+.has-basemap .map-ocean,
+.has-basemap .map-graticule {
+  display: none;
+}
+
+.has-basemap path.map-country {
+  fill-opacity: 0.55;
+}
+
+.has-basemap.detailed path.map-country {
+  fill-opacity: 0.18;
+  stroke-opacity: 0.35;
 }
 
 .map-ocean {
@@ -1612,6 +1657,7 @@ select {
   }
 
   .map-canvas {
+    aspect-ratio: 5 / 4;
     min-height: 0;
   }
 
