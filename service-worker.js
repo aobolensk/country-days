@@ -10,6 +10,7 @@ const CORE_ASSETS = [
   "./manifest.webmanifest",
   "./src/account.js",
   "./src/calendar.js",
+  "./src/countries.js",
   "./src/csv.js",
   "./src/dashboard.js",
   "./src/dates.js",

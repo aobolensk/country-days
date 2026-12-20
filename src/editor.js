@@ -78,9 +78,9 @@ export function setupEditor(getStays, save) {
   })
 }
 
-export function openEditor(stay = null, date = suggestedStart) {
+export function openEditor(stay = null, date = suggestedStart, place = "") {
   editing = stay
-  country.value = stay?.country || ""
+  country.value = stay?.country || place
   start.value = stay?.startDate || date
   end.value = stay?.endDate || ""
   notes.value = stay?.notes || ""

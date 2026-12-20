@@ -1,7 +1,7 @@
 import { compareDates, count, formatDate, formatNumber, todayIso } from "./dates.js"
-import { countryLabel, normalizeCountryKey, placeCode, PLACE_NAMES } from "./places.js"
-import { buildYearTotals, daysForStay, getStayStatus } from "./stays.js"
-import { byId } from "./ui.js"
+import { countryLabel, PLACE_NAMES } from "./places.js"
+import { buildPlaceVisits, buildYearTotals, daysForStay, getStayStatus } from "./stays.js"
+import { byId, element } from "./ui.js"
 
 const MAP_DATA_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_map_units.geojson"
 const OSM_TILEJSON_URL = "https://vector.openstreetmap.org/shortbread_v1/tilejson.json"
@@ -86,10 +86,12 @@ export function setupMap() {
   }
 }
 
-export function showMap(stays) {
+export function showMap(stays, code) {
   state.stays = stays
+  if (PLACE_NAMES.has(code)) state.mapCountry = code
   renderMap()
   applyMapZoom()
+  if (code && state.mapData) focusMapCountry()
   if (!state.mapData && !state.mapLoading) loadMap()
 }
 
@@ -438,29 +440,10 @@ function renderMap() {
   if (byId("mapPage").hidden) {
     return
   }
-  const today = todayIso()
-  const totals = new Map()
-  state.stays.forEach((stay) => {
-    const code = placeCode(stay.country)
-    const key = code || normalizeCountryKey(stay.country)
-    let item = totals.get(key)
-    if (!item) {
-      const country = PLACE_NAMES.get(code) || stay.country
-      item = { country, code, days: 0, visits: [], upcoming: [] }
-      totals.set(key, item)
-    }
-
-    if (compareDates(stay.startDate, today) > 0) {
-      item.upcoming.push(stay)
-      return
-    }
-
-    const endDate = !stay.endDate || compareDates(stay.endDate, today) > 0 ? today : stay.endDate
-    item.days += daysForStay({ ...stay, endDate })
-    item.visits.push(stay)
-  })
+  const totals = buildPlaceVisits(state.stays)
   state.mapTotals = totals
-  if (!totals.has(state.mapCountry) && !state.mapData?.places.some((place) => place.code === state.mapCountry)) {
+  if (!totals.has(state.mapCountry) && !PLACE_NAMES.has(state.mapCountry)
+    && !state.mapData?.places.some((place) => place.code === state.mapCountry)) {
     state.mapCountry = ""
   }
   const visits = [...totals.values()]
@@ -474,6 +457,7 @@ function renderMap() {
   for (const place of state.mapData?.places || []) {
     if (place.code) countries.set(place.code, mapPlaceLabel(place))
   }
+  if (PLACE_NAMES.has(state.mapCountry)) countries.set(state.mapCountry, PLACE_NAMES.get(state.mapCountry))
   for (const [key, item] of totals) countries.set(key, item.country)
   const select = byId("mapCountrySelect")
   select.replaceChildren(new Option("Explore the map", ""))
@@ -525,8 +509,8 @@ function renderMap() {
       }
     })
     const mapped = new Set(state.mapData.places.map((place) => place.code))
-    const missing = [...totals.entries()].filter(([, item]) => !mapped.has(item.code)).map(([, item]) => item.country)
-    byId("mapMessage").textContent = !totals.size
+    const missing = [...countries].filter(([key]) => !mapped.has(key)).map(([, name]) => name)
+    byId("mapMessage").textContent = !totals.size && !missing.length
       ? "No stays yet. Add a stay on the Dashboard to highlight visited or upcoming places."
       : missing.length ? `Places without a map boundary: ${missing.join(", ")}. Choose one above to see its stays.` : ""
   }
@@ -569,7 +553,7 @@ function focusMapCountry() {
 function renderMapDetails(key) {
   const item = state.mapTotals.get(key)
   const place = key ? state.mapData?.places.find((mapPlace) => mapPlace.code === key) : undefined
-  const country = item?.country || (place ? mapPlaceLabel(place) : "")
+  const country = item?.country || PLACE_NAMES.get(key) || place?.name
   byId("mapCountryTitle").textContent = country ? countryLabel(country) : "Explore the map"
   byId("mapYearBreakdown").hidden = true
   byId("mapYearList").replaceChildren()
@@ -585,26 +569,10 @@ function renderMapDetails(key) {
     return
   }
 
-  const currentCount = item.visits.filter((stay) => getStayStatus(stay) === "current").length
+  const { currentCount } = item
   const visitCount = item.visits.length
-  const today = todayIso()
-  const yearTotals = buildYearTotals(item.visits.map((stay) => ({
-    ...stay, endDate: !stay.endDate || stay.endDate > today ? today : stay.endDate
-  })))
-  if (yearTotals.length) {
-    const fragment = document.createDocumentFragment()
-    yearTotals.forEach(({ label: year, days }) => {
-      const row = document.createElement("li")
-      const yearLabel = document.createElement("span")
-      yearLabel.textContent = String(year)
-      const daysLabel = document.createElement("span")
-      daysLabel.textContent = `${formatNumber(days)} day${days === 1 ? "" : "s"}`
-      row.append(yearLabel, daysLabel)
-      fragment.appendChild(row)
-    })
-    byId("mapYearList").appendChild(fragment)
-    byId("mapYearBreakdown").hidden = false
-  }
+  renderVisitHistory(item, byId("mapYearList"), byId("mapStayList"))
+  byId("mapYearBreakdown").hidden = !visitCount
   const visitLabel = `${formatNumber(item.days)} day${item.days === 1 ? "" : "s"} across ${formatNumber(visitCount)} visit${visitCount === 1 ? "" : "s"}`
   const currentLabel = currentCount ? `${currentCount} current stay${currentCount === 1 ? "" : "s"}` : ""
   const upcomingLabel = item.upcoming.length
@@ -613,7 +581,18 @@ function renderMapDetails(key) {
   byId("mapCountryDetail").textContent = item.days
     ? [visitLabel, currentLabel, upcomingLabel].filter(Boolean).join(". ") + "."
     : `Not visited yet. ${upcomingLabel} planned.`
+}
 
+export function renderVisitHistory(item, years, list, onEdit) {
+  const today = todayIso()
+  const yearTotals = buildYearTotals(item.visits.map((stay) => ({
+    ...stay, endDate: !stay.endDate || stay.endDate > today ? today : stay.endDate
+  })))
+  for (const { label, days } of yearTotals) {
+    const row = element("li")
+    row.append(element("span", "", label), element("span", "", count(days, "day")))
+    years.append(row)
+  }
   const stays = [
     ...item.visits.map((stay) => ({ stay, status: getStayStatus(stay) })),
     ...item.upcoming.map((stay) => ({ stay, status: "upcoming" }))
@@ -627,7 +606,14 @@ function renderMapDetails(key) {
       : compareDates(b.stay.startDate, a.stay.startDate)
   })
   stays.forEach(({ stay, status }) => {
-    byId("mapStayList").appendChild(renderMapStay(stay, status))
+    const row = renderMapStay(stay, status)
+    if (onEdit) {
+      const edit = element("button", "text-link", "Edit")
+      edit.setAttribute("aria-label", `Edit ${item.country} stay from ${formatDate(stay.startDate)}`)
+      edit.addEventListener("click", () => onEdit(stay))
+      row.querySelector(".map-stay-header").append(edit)
+    }
+    list.append(row)
   })
 }
 

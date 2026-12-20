@@ -1,5 +1,6 @@
 import { renderSyncConflicts, renderSyncStatus, setupAccount } from "./src/account.js"
 import { setupCalendar } from "./src/calendar.js"
+import { setupCountries } from "./src/countries.js"
 import { exportCsv, importCsv } from "./src/csv.js"
 import { setupDashboard } from "./src/dashboard.js"
 import { count, todayIso } from "./src/dates.js"
@@ -11,6 +12,7 @@ import { byId, showToast } from "./src/ui.js"
 const yearFilter = byId("yearFilter")
 const showDashboard = setupDashboard((stay) => syncEngine.deleteStay(stay))
 const showCalendar = setupCalendar()
+const showCountries = setupCountries()
 let stays = []
 let syncEngine
 let signedIn = false
@@ -67,11 +69,13 @@ async function init() {
 }
 
 function renderPage() {
-  const route = window.location.hash.slice(1)
+  const [route, code] = window.location.hash.slice(1).split("/")
   const account = route === "account" || route === "settings"
   const page = account ? (signedIn ? "settings" : "account")
-    : ["map", "calendar"].includes(route) ? route : "dashboard"
-  const titles = { dashboard: "Travel overview", calendar: "Calendar", map: "Map", account: "Sign in", settings: "Settings" }
+    : ["map", "calendar", "countries"].includes(route) ? route : "dashboard"
+  const titles = { dashboard: "Travel overview", calendar: "Calendar", map: "Map", countries: "Countries",
+    account: "Sign in", settings: "Settings" }
+  const openingMap = page === "map" && byId("mapPage").hidden
   for (const name of Object.keys(titles)) {
     byId(name + "Page").hidden = name !== page
   }
@@ -79,10 +83,13 @@ function renderPage() {
   byId(account ? "accountLink" : page + "Link").setAttribute("aria-current", "page")
   document.title = page === "dashboard" ? "Country Days" : `${titles[page]} | Country Days`
   byId("pageHeader").hidden = account || page === "map"
+  yearFilter.parentElement.hidden = page === "countries"
   byId("pageTitle").textContent = titles[page]
   if (page === "dashboard") showDashboard(stays, yearFilter.value)
   if (page === "calendar") showCalendar(stays, yearFilter.value)
-  if (page === "map") showMap(stays)
+  if (openingMap && code) window.scrollTo(0, 0)
+  if (page === "map") showMap(stays, openingMap ? code : undefined)
+  if (page === "countries") showCountries(stays)
 }
 
 function setupActions(db) {

@@ -1,6 +1,6 @@
 import { compareDates, dateOrdinal, daysBetweenInclusive, formatDateRange, formatNumber,
   isIsoDate, isoFromOrdinal, todayIso } from "./dates.js"
-import { canonicalPlaceName, countryLabel, normalizeCountryKey, TRAVEL_AREAS } from "./places.js"
+import { canonicalPlaceName, countryLabel, normalizeCountryKey, placeCode, PLACE_NAMES, TRAVEL_AREAS } from "./places.js"
 
 export function validateRecord({ country, startDate, endDate }) {
   if (!country) return "Country is required."
@@ -96,6 +96,64 @@ export function buildCountryTotals(stays, today = todayIso()) {
   }
   return [...totals].map(([country, days]) => ({ label: country, country, days }))
     .filter((item) => item.days > 0).sort(byDays)
+}
+
+function emptyPlace(country, code) {
+  return { country, code, visits: [], upcoming: [], currentCount: 0, days: 0, longest: 0, first: "", last: "" }
+}
+
+export function buildPlaceVisits(stays, today = todayIso()) {
+  const totals = new Map()
+  for (const stay of stays) {
+    const code = placeCode(stay.country)
+    const key = code || normalizeCountryKey(stay.country)
+    if (!totals.has(key)) totals.set(key, emptyPlace(PLACE_NAMES.get(code) || stay.country, code))
+    const item = totals.get(key)
+    const status = getStayStatus(stay, today)
+    if (status === "upcoming") {
+      item.upcoming.push(stay)
+      continue
+    }
+    const end = status === "current" ? today : stay.endDate
+    const days = daysBetweenInclusive(stay.startDate, end)
+    item.visits.push(stay)
+    if (status === "current") item.currentCount++
+    item.days += days
+    item.longest = Math.max(item.longest, days)
+    if (!item.first || stay.startDate < item.first) item.first = stay.startDate
+    if (end > item.last) item.last = end
+  }
+  for (const item of totals.values()) {
+    item.upcoming.sort((a, b) => compareDates(a.startDate, b.startDate))
+  }
+  return totals
+}
+
+export function buildCountryList(stays, today = todayIso()) {
+  const totals = buildPlaceVisits(stays, today)
+  for (const [code, country] of PLACE_NAMES) {
+    if (!totals.has(code)) totals.set(code, emptyPlace(country, code))
+  }
+  return [...totals.values()]
+}
+
+export function filterCountries(items, { search, status, sort }) {
+  const query = normalizeCountryKey(canonicalPlaceName(search))
+  const matches = {
+    all: () => true,
+    visited: (item) => item.visits.length,
+    upcoming: (item) => item.upcoming.length,
+    unvisited: (item) => !item.visits.length && !item.upcoming.length
+  }
+  const order = {
+    country: byCountry,
+    days: (a, b) => b.days - a.days,
+    visits: (a, b) => b.visits.length - a.visits.length,
+    recent: (a, b) => compareDates(b.last, a.last)
+      || compareDates(a.upcoming[0]?.startDate || "~", b.upcoming[0]?.startDate || "~")
+  }
+  return items.filter((item) => matches[status](item) && normalizeCountryKey(item.country).includes(query))
+    .sort((a, b) => order[sort](a, b) || byCountry(a, b))
 }
 
 export function buildAreaTotals(stays, today = todayIso()) {

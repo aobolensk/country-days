@@ -24,6 +24,7 @@
           <a id="dashboardLink" href="#dashboard" aria-current="page"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#dashboard"/></svg> Dashboard</a>
           <a id="calendarLink" href="#calendar"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#calendar"/></svg> Calendar</a>
           <a id="mapLink" href="#map"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#map"/></svg> Map</a>
+          <a id="countriesLink" href="#countries"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#globe"/></svg> Countries</a>
         </nav>
         <div class="topbar-actions">
           <button class="button secondary" id="importButton" data-import aria-label="Import CSV" title="Import CSV" disabled>
@@ -57,11 +58,11 @@
 
       <main id="dashboardPage" aria-label="Travel overview">
         <section class="stats-grid" aria-label="Summary">
-          <article class="panel stat-card">
-            <h2><span class="stat-icon blue"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#globe"/></svg></span>Countries logged</h2>
+          <a class="panel stat-card preview" href="#countries">
+            <h2><span class="stat-icon blue"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#globe"/></svg></span>Countries logged<svg class="icon" aria-hidden="true"><use href="icons/ui.svg#arrow"/></svg></h2>
             <p class="value" id="countryCount">0</p>
             <p class="detail" id="countryDetail">0 stays recorded</p>
-          </article>
+          </a>
           <article class="panel stat-card">
             <h2><span class="stat-icon violet"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#days"/></svg></span>Days tracked</h2>
             <p class="value" id="dayCount">0</p>
@@ -169,6 +170,57 @@
         </div>
         <div id="calendarGrid"></div>
         <p id="calendarSummary" class="muted-text"></p>
+      </main>
+
+      <main id="countriesPage" aria-labelledby="pageTitle" hidden>
+        <section class="panel country-progress" aria-label="Countries and territories">
+          <div class="panel-header">
+            <h2><span id="visitedCount"></span> <span id="visitedPercent"></span></h2>
+            <div class="preview-key"><span id="plannedCount"></span><span id="remainingCount"></span></div>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="visitedBar"></div><div id="plannedBar"></div></div>
+        </section>
+        <section class="panel ledger" aria-label="Country list">
+          <div class="country-tools">
+            <div class="table-heading">
+              <div class="segments" role="group" aria-label="Filter by visit status">
+                <button data-visit="all" aria-pressed="true">All</button>
+                <button data-visit="visited" aria-pressed="false">Visited</button>
+                <button data-visit="upcoming" aria-pressed="false">Upcoming</button>
+                <button data-visit="unvisited" aria-pressed="false">Unvisited</button>
+              </div>
+              <div class="table-tools">
+                <label class="search">
+                  <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#search"/></svg>
+                  <input id="countrySearch" type="search" placeholder="Search countries" aria-label="Search countries and territories">
+                </label>
+                <label class="select">
+                  <select id="countryArea" aria-label="Filter by travel area"><option value="">All areas</option></select>
+                  <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#down"/></svg>
+                </label>
+                <label class="select with-icon sort">
+                  <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#sort"/></svg>
+                  <select id="countrySort" aria-label="Sort countries">
+                    <option value="recent">Recent visits</option>
+                    <option value="country">Country A-Z</option>
+                    <option value="visits">Most visits</option>
+                    <option value="days">Most days</option>
+                  </select>
+                  <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#down"/></svg>
+                </label>
+              </div>
+            </div>
+            <div class="country-columns country-labels" aria-hidden="true">
+              <span>Country <span class="badge" id="countryResults"></span></span>
+              <span>Status</span><span>Visits</span><span>Days spent</span><span>Last visit</span><span>Next visit</span>
+            </div>
+          </div>
+          <div id="countryList"></div>
+          <div class="empty-state" id="noCountries" hidden>
+            <p>No countries match your filters.</p>
+            <button class="button secondary" id="clearCountryFilters">Clear filters</button>
+          </div>
+        </section>
       </main>
 
       <main class="map-page" id="mapPage" aria-labelledby="mapTitle" hidden>
@@ -302,6 +354,30 @@
       </form>
     </dialog>
 
+    <template id="countryRow">
+      <details class="country-row">
+        <summary class="country-columns">
+          <strong><span class="flag" aria-hidden="true"></span><span class="country-name"></span></strong>
+          <span class="status-pill"></span>
+          <span class="country-metrics"></span>
+          <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#down"/></svg>
+        </summary>
+      </details>
+    </template>
+    <template id="countryDetails">
+      <div class="country-details">
+        <div class="country-info">
+          <div class="actions">
+            <button class="button compact secondary"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#plus"/></svg> Add stay</button>
+            <a class="text-link">View on map <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#arrow"/></svg></a>
+          </div>
+          <dl></dl>
+          <h3>Days per year</h3>
+          <ul class="map-year-list"></ul>
+        </div>
+        <div class="map-stay-list"></div>
+      </div>
+    </template>
     <template id="stayRow">
       <article class="stay-card">
         <span class="flag" aria-hidden="true"></span>

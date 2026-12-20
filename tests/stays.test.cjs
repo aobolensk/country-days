@@ -45,6 +45,50 @@ test("current year rankings count elapsed days and merge overlapping visits", ()
   assert.equal(stats.upcomingCount, 2)
 })
 
+test("the country list includes unvisited places and groups aliases without changing saved stays", () => {
+  const current = visit("Macau", "2024-02-29", "2024-03-10")
+  const past = visit("macao", "2023-12-31", "2024-01-03")
+  const next = visit("Macao", "2024-04-01")
+  const list = stays.buildCountryList([current, visit("Macao", "2025-01-01"), next, past], today)
+  assert.equal(list.length, 250)
+  assert.equal(new Set(list.map((item) => item.code)).size, 250)
+  const item = list.find((item) => item.country === "Macao")
+  assert.deepEqual(item.visits, [current, past])
+  assert.equal(item.upcoming[0], next)
+  assert.equal(item.days, 6)
+  assert.equal(item.currentCount, 1)
+  assert.equal(item.longest, 4)
+  assert.equal(item.first, "2023-12-31")
+  assert.equal(item.last, today)
+  assert.equal(current.endDate, "2024-03-10")
+  assert.equal(list.find((entry) => entry.country === "Japan").days, 0)
+})
+
+test("upcoming includes return trips while first visits count only from arrival", () => {
+  const list = stays.buildCountryList([
+    visit("Italy", "2024-01-01", "2024-01-05"), visit("ITALY", "2024-03-05"),
+    visit("France", today), visit("Japan", "2024-03-02", "2024-03-20")
+  ], today)
+  const names = (status, sort = "recent", search = "") =>
+    stays.filterCountries(list, { status, sort, search }).map((item) => item.country)
+  assert.deepEqual(names("upcoming", "country"), ["Italy", "Japan"])
+  assert.deepEqual(names("visited"), ["France", "Italy"])
+  assert.deepEqual(names("visited", "days"), ["Italy", "France"])
+  assert.deepEqual(names("unvisited", "country", "JAPAN"), [])
+  assert.deepEqual(names("unvisited", "country", " taiw "), ["Taiwan"])
+  assert.equal(list.find((item) => item.country === "Japan").days, 0)
+})
+
+test("the map and list retain custom places and count shared dates per stay", () => {
+  const records = [visit("My place", "2024-02-28", "2024-02-29"), visit("My Place", "2024-02-29")]
+  const totals = stays.buildPlaceVisits(records, today)
+  assert.equal(totals.size, 1)
+  assert.equal(totals.get("my place").days, 4)
+  const list = stays.buildCountryList(records, today)
+  assert.equal(list.filter((item) => item.code && item.visits.length).length, 0)
+  assert.deepEqual(list.find((item) => !item.code), totals.get("my place"))
+})
+
 test("a nested stay does not shorten coverage when finding date gaps", () => {
   const first = visit("Italy", "2024-01-01", "2024-01-20")
   const next = visit("France", "2024-01-23")
