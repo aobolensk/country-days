@@ -143,7 +143,12 @@ function renderBar(item, max) {
   const header = element("div", "bar-header")
   const label = item.country ? countryLabel(item.country)
     : item.area ? `${item.area.emoji} ${item.label}` : item.label
-  header.append(element("span", "", label), element("strong", "", count(item.days, "day")))
+  let total = count(item.days, "day")
+  if (item.area) {
+    const percent = Math.round(100 * item.visited.size / item.area.members.size)
+    total += ` (${percent}% visited)`
+  }
+  header.append(element("span", "", label), element("strong", "", total))
   const track = element("div", "bar-track")
   const fill = element("div", "bar-fill")
   fill.style.width = `${100 * item.days / max}%`
