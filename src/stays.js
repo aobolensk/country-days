@@ -1,12 +1,14 @@
-import { compareDates, dateOrdinal, daysBetweenInclusive, formatDateRange, formatNumber,
+import { compareDates, dateOrdinal, daysBetweenInclusive, formatDateRange,
   isIsoDate, isoFromOrdinal, todayIso } from "./dates.js"
-import { canonicalPlaceName, countryLabel, normalizeCountryKey, placeCode, PLACE_NAMES, TRAVEL_AREAS } from "./places.js"
+import { compareNames, count, formatNumber, t } from "./i18n.js"
+import { canonicalPlaceName, compareCountries, countryLabel, matchesCountry, normalizeCountryKey, placeCode,
+  PLACE_NAMES, TRAVEL_AREAS } from "./places.js"
 
 export function validateRecord({ country, startDate, endDate }) {
-  if (!country) return "Country is required."
-  if (!isIsoDate(startDate)) return "Enter a valid start date."
-  if (endDate && !isIsoDate(endDate)) return "Enter a valid end date."
-  if (endDate && endDate < startDate) return "End date cannot be before the start date."
+  if (!country) return t("Country is required.")
+  if (!isIsoDate(startDate)) return t("Enter a valid start date.")
+  if (endDate && !isIsoDate(endDate)) return t("Enter a valid end date.")
+  if (endDate && endDate < startDate) return t("End date cannot be before the start date.")
   return ""
 }
 
@@ -85,7 +87,8 @@ export function buildYearTotals(stays, today = todayIso()) {
 }
 
 function byDays(a, b) {
-  return b.days - a.days || a.label.localeCompare(b.label)
+  if (a.days !== b.days) return b.days - a.days
+  return a.area ? compareNames(t(a.label), t(b.label)) : compareCountries(a.label, b.label)
 }
 
 export function buildCountryTotals(stays, today = todayIso()) {
@@ -152,7 +155,7 @@ export function filterCountries(items, { search, status, sort }) {
     recent: (a, b) => compareDates(b.last, a.last)
       || compareDates(a.upcoming[0]?.startDate || "~", b.upcoming[0]?.startDate || "~")
   }
-  return items.filter((item) => matches[status](item) && normalizeCountryKey(item.country).includes(query))
+  return items.filter((item) => matches[status](item) && matchesCountry(item.country, query))
     .sort((a, b) => order[sort](a, b) || byCountry(a, b))
 }
 
@@ -213,29 +216,22 @@ export function findOverlapWarnings(record, currentId, stays) {
 
 export function buildOverlapWarningMessage(
   overlaps,
-  introduction = "This stay overlaps an existing stay by more than one day, so totals may double count days.",
-  action = "Save"
+  introduction = t("This stay overlaps an existing stay by more than one day, so totals may double count days."),
+  question = t("Save anyway?")
 ) {
   const shown = overlaps.slice(0, 3).map((overlap) => {
     const duration = Number.isFinite(overlap.days)
-      ? `${formatNumber(overlap.days)} day${overlap.days === 1 ? "" : "s"} overlap`
-      : "open-ended overlap"
+      ? t("{days} overlap", { days: count(overlap.days, "day") })
+      : t("open-ended overlap")
     return `- ${countryLabel(overlap.stay.country)}, ${formatDateRange(overlap.stay)} (${duration})`
   })
-  const extra = overlaps.length > shown.length
-    ? `\n- ${formatNumber(overlaps.length - shown.length)} more overlapping stay${overlaps.length - shown.length === 1 ? "" : "s"}`
-    : ""
-
-  return [
-    introduction,
-    "",
-    shown.join("\n") + extra,
-    "",
-    `${action} anyway?`
-  ].join("\n")
+  if (overlaps.length > shown.length) {
+    shown.push("- " + t("More overlapping stays: {total}", { total: formatNumber(overlaps.length - shown.length) }))
+  }
+  return [introduction, "", ...shown, "", question].join("\n")
 }
 
-const byCountry = (a, b) => a.country.localeCompare(b.country)
+const byCountry = (a, b) => compareCountries(a.country, b.country)
 
 export function filterStays(stays, { search, status, sort, year }, today = todayIso()) {
   const query = search.trim().toLowerCase()
@@ -248,7 +244,7 @@ export function filterStays(stays, { search, status, sort, year }, today = today
     country: (a, b) => byCountry(a, b) || byDate(b, a),
     days: (a, b) => duration(b) - duration(a) || byDate(b, a)
   }
-  return stays.filter((stay) => (!query || stay.country.toLowerCase().includes(query)
+  return stays.filter((stay) => (!query || matchesCountry(stay.country, query)
     || stay.notes?.toLowerCase().includes(query)) && (status === "all" || getStayStatus(stay, today) === status))
     .sort(order[sort])
 }

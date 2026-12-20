@@ -28,7 +28,7 @@ Open `http://localhost:8000`. Sign-in requires the built `_site` directory. With
 
 ## Use
 
-Choose **Sign in**, then **Continue with Google** on each device. Sign-in syncs with a [hidden application folder](https://developers.google.com/workspace/drive/api/guides/appdata) in that account. The account button opens **Settings** for manual sync, automatic sync, conflict resolution, and sign-out.
+Open **Settings** from the profile icon, then choose **Continue with Google** on each device. Sign-in syncs with a [hidden application folder](https://developers.google.com/workspace/drive/api/guides/appdata) in that account. The account button opens **Settings** for manual sync, automatic sync, conflict resolution, and sign-out.
 
 - Automatic sync runs after edits, on return or reconnection, and every minute while visible.
 - Reloads remember the account. Tokens stay in memory, so reloads and token expiry require reconnecting in Settings.

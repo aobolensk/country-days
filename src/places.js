@@ -1,3 +1,5 @@
+import { compareNames, language, regions } from "./i18n.js"
+
 export const PLACE_NAMES = new Map([
   ["AF", "Afghanistan"],
   ["AX", "Aland Islands"],
@@ -276,10 +278,31 @@ export function normalizeText(value) {
   return String(value ?? "").trim().replace(/\s+/g, " ")
 }
 
+export function countryName(country) {
+  const code = placeCode(country)
+  if (!code || language === "en") return canonicalPlaceName(country)
+  return regions.of(code) || PLACE_NAMES.get(code)
+}
+
+export function compareCountries(a, b) {
+  return compareNames(countryName(a), countryName(b))
+}
+
+export function parseCountryName(value) {
+  const name = normalizeText(value)
+  const key = normalizeCountryKey(name)
+  const match = PLACES.find((place) => normalizeCountryKey(countryName(place)) === key)
+  return match || PLACE_NAMES.get(placeCode(name)) || name
+}
+
+export function matchesCountry(country, query) {
+  return normalizeCountryKey(country).includes(query) || normalizeCountryKey(countryName(country)).includes(query)
+}
+
 export function countryLabel(country) {
-  const canonical = canonicalPlaceName(country)
-  const flag = countryFlag(canonical)
-  return flag ? `${flag} ${canonical}` : canonical
+  const name = countryName(country)
+  const flag = countryFlag(country)
+  return flag ? `${flag} ${name}` : name
 }
 
 export function countryFlag(country) {

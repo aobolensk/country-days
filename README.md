@@ -4,6 +4,7 @@ A static [browser app](https://aobolensk.github.io/country-days/) for tracking s
 
 ## Features
 
+- Switch between English, Simplified Chinese, Russian and German from the profile icon. The language is saved on this device.
 - Log stays by country or territory from the dashboard or calendar.
 - Filter by year and compare days by country, travel area, or year.
 - Browse all countries and territories, track progress by travel area and review visit history through today.

@@ -1,11 +1,12 @@
 import { isIsoDate } from "./dates.js"
+import { count, formatNumber, t } from "./i18n.js"
 import { canonicalPlaceName, normalizeText } from "./places.js"
 import { buildOverlapWarningMessage, findOverlapWarnings, validateRecord } from "./stays.js"
 
 export async function importCsv(text, stays, confirm, save) {
   const { records, errors } = parseImportRows(text)
   if (!records.length) {
-    return errors.length ? `No rows imported. ${errors[0]}` : "No valid rows found."
+    return errors.length ? t("No rows imported. {error}", { error: errors[0] }) : t("No valid rows found.")
   }
 
   const keys = new Set(stays.map(recordKey))
@@ -24,13 +25,15 @@ export async function importCsv(text, stays, confirm, save) {
 
   if (overlaps.length && !confirm(buildOverlapWarningMessage(
     overlaps,
-    "Imported stays overlap a stay by more than one day, so totals may double count days.",
-    "Import"
-  ))) return "Import canceled."
+    t("Imported stays overlap a stay by more than one day, so totals may double count days."),
+    t("Import anyway?")
+  ))) return t("Import canceled.")
 
   if (batch.length) await save(batch)
   const skipped = errors.length + records.length - batch.length
-  return `Imported ${batch.length} row${batch.length === 1 ? "" : "s"}${skipped ? `, skipped ${skipped}` : ""}.`
+  const rows = count(batch.length, "row")
+  return skipped ? t("Imported {rows}, skipped {skipped}.", { rows, skipped: formatNumber(skipped) })
+    : t("Imported {rows}.", { rows })
 }
 
 export function exportCsv(stays) {
@@ -76,7 +79,7 @@ function parseImportRows(text) {
       }
 
   if (indexes.country < 0 || indexes.startDate < 0) {
-    result.errors.push("CSV needs country and start_date columns.")
+    result.errors.push(t("CSV needs country and start_date columns."))
     return result
   }
 
@@ -97,7 +100,7 @@ function parseImportRows(text) {
     const record = { country, startDate, endDate, notes }
     const error = validateRecord(record)
     if (error) {
-      result.errors.push(`Row ${rowNumber}: ${error}`)
+      result.errors.push(t("Row {number}: {error}", { number: rowNumber, error }))
       return
     }
 

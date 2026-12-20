@@ -7,6 +7,6 @@ if (buildCommit) {
 
   if (isCommitHash) {
     buildCommit.href = `https://github.com/aobolensk/country-days/commit/${commit}`;
-    buildCommit.title = `Deployed commit ${commit}`;
+    buildCommit.dataset.commit = commit
   }
 }

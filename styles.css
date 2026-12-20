@@ -148,7 +148,6 @@ button:disabled { cursor: default; opacity: 0.55 }
 .text-link { gap: 5px; font-size: 0.83rem; font-weight: 580 }
 .text-link:hover, footer a:hover { text-decoration: underline }
 .muted-text, .detail, .tool-field, footer { font-size: 0.86rem; color: var(--muted) }
-.eyebrow { color: var(--primary-strong); font-size: 0.85rem; margin-bottom: 4px }
 .page-header, .panel-header, .table-heading, footer { justify-content: space-between }
 .page-header { margin: 35px 0 24px }
 .page-header .actions { gap: 12px }
@@ -347,7 +346,6 @@ input:focus, textarea:focus, select:focus-visible {
 .stay-notes:not(:empty) { font-size: 0.85rem; margin-top: 7px }
 .status-pill {
   font-size: 0.725rem;
-  text-transform: capitalize;
   letter-spacing: 0;
   padding: 3px 9px;
   border-radius: 20px;
@@ -503,9 +501,12 @@ mark { font-weight: 700 }
 .calendar-flags { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; font-size: 1.15rem }
 #calendarSummary { margin-top: 15px }
 .account-page { max-width: 660px; margin: 32px auto }
-.account-panel p:not(.eyebrow) { margin-top: 12px }
-.account-panel .button { margin-top: 12px }
+.account-panel .tool-field { margin-top: 18px }
+.account-panel p { margin-top: 12px }
+.account-panel .button { white-space: normal }
+#syncButton { margin-top: 12px }
 .account-button { max-width: 190px }
+.account-button:has(#accountLabel[hidden]) { width: 37px }
 #accountLabel {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1006,7 +1007,7 @@ mark { font-weight: 700 }
   .stat-card.preview h2 > .icon { display: none }
   h1 { font-size: 1.35rem }
   h2 { font-size: 1.07rem }
-  .page-header { gap: 5px }
+  .page-header { flex-wrap: wrap; gap: 12px 5px }
   .page-header .actions { gap: 7px }
   .page-header .button, .page-header select { font-size: 0.83rem; min-height: 37px }
   .page-header .button { padding-inline: 10px; gap: 4px }
@@ -1080,7 +1081,6 @@ mark { font-weight: 700 }
 }
 
 @media (max-width: 395px) {
-  .page-header { flex-wrap: wrap; row-gap: 12px }
   .page-header h1 { font-size: 1.16rem }
   .stat-card { padding: 11px }
   .stat-card h2 { font-size: 0.74rem }

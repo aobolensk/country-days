@@ -1,17 +1,11 @@
+import { dateFormat, monthFormat, t } from "./i18n.js"
+
 const DAY = 86400000
-const number = new Intl.NumberFormat()
-const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
-const month = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })
 
-export const formatNumber = number.format
-export const formatDate = (iso) => date.format(Date.parse(iso))
-export const formatMonthLabel = (value) => month.format(Date.parse(value + "-01"))
-export const formatDateRange = (stay) =>
-  `${formatDate(stay.startDate)} to ${stay.endDate ? formatDate(stay.endDate) : "Ongoing"}`
-
-export function count(value, unit) {
-  return `${formatNumber(value)} ${unit}${value === 1 ? "" : "s"}`
-}
+export const formatDate = (iso) => dateFormat.format(Date.parse(iso))
+export const formatMonthLabel = (value) => monthFormat.format(Date.parse(value + "-01"))
+export const formatDateRange = (stay, openEnd = t("Ongoing")) =>
+  t("{start} to {end}", { start: formatDate(stay.startDate), end: stay.endDate ? formatDate(stay.endDate) : openEnd })
 
 export function todayIso() {
   const now = new Date()

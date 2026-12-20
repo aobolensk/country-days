@@ -1,5 +1,6 @@
-import { addMonths, count, dateOrdinal, formatDate, formatMonthLabel, isoFromOrdinal, todayIso } from "./dates.js"
-import { countryFlag, countryInitials } from "./places.js"
+import { addMonths, dateOrdinal, formatDate, formatMonthLabel, isoFromOrdinal, todayIso } from "./dates.js"
+import { count, locale, t } from "./i18n.js"
+import { compareCountries, countryFlag, countryInitials, countryName } from "./places.js"
 import { openEditor } from "./editor.js"
 import { byId, element } from "./ui.js"
 
@@ -20,6 +21,9 @@ export function setupCalendar() {
   }
 
   function render() {
+    const weekday = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" })
+    byId("weekdays").replaceChildren(...Array.from({ length: 7 }, (_, i) =>
+      element("span", "", weekday.format(Date.UTC(2024, 0, 1 + i)))))
     const today = todayIso()
     const label = formatMonthLabel(month)
     byId("calendarMonthLabel").textContent = label
@@ -48,13 +52,13 @@ export function setupCalendar() {
       const day = element("button", "calendar-day")
       day.classList.toggle("outside-month", !current)
       if (iso === today) day.setAttribute("aria-current", "date")
-      const names = [...countries].sort()
+      const names = [...countries].sort(compareCountries)
       const flags = element("span", "calendar-flags")
       for (const name of names.slice(0, 3)) {
         flags.append(element("span", "", countryFlag(name) || countryInitials(name)))
       }
       if (names.length > 3) flags.append(`+${names.length - 3}`)
-      day.title = `${formatDate(iso)}, ${names.join(", ") || "no stay"}`
+      day.title = `${formatDate(iso)}, ${names.map(countryName).join(", ") || t("no stay")}`
       day.setAttribute("aria-label", day.title)
       day.append(element("span", "day-number", Number(iso.slice(8))), flags)
       day.addEventListener("click", () => openEditor(null, iso))
@@ -62,8 +66,8 @@ export function setupCalendar() {
     })
     byId("calendarGrid").replaceChildren(...cells)
     byId("calendarSummary").textContent = logged
-      ? `${count(logged, "day")} across ${count(places.size, "place")} in ${label}.`
-      : `No stays in ${label}.`
+      ? t("{days} across {places} in {month}.", { days: count(logged, "day"), places: count(places.size, "place"), month: label })
+      : t("No stays in {month}.", { month: label })
   }
 
   return (records, selectedYear) => {

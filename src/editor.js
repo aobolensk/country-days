@@ -1,4 +1,5 @@
-import { canonicalPlaceName, countryFlag, normalizeCountryKey, normalizeText, PLACES } from "./places.js"
+import { compareNames, t } from "./i18n.js"
+import { countryFlag, countryName, normalizeCountryKey, normalizeText, parseCountryName, PLACES } from "./places.js"
 import { buildOverlapWarningMessage, findOverlapWarnings, getStayStatus, validateRecord } from "./stays.js"
 import { byId, element, showToast } from "./ui.js"
 
@@ -54,12 +55,12 @@ export function setupEditor(getStays, save) {
     event.preventDefault()
     if (submit.disabled) return
     const record = {
-      country: canonicalPlaceName(normalizeText(country.value)),
+      country: editing && country.value === countryName(editing.country) ? editing.country : parseCountryName(country.value),
       startDate: start.value,
       endDate: end.value,
       notes: normalizeText(notes.value)
     }
-    message.textContent = end.validity.badInput ? "Enter a valid end date." : validateRecord(record)
+    message.textContent = end.validity.badInput ? t("Enter a valid end date.") : validateRecord(record)
     if (message.textContent) return
     const overlaps = findOverlapWarnings(record, editing?.id, getStays())
     if (overlaps.length && !window.confirm(buildOverlapWarningMessage(overlaps))) return
@@ -68,10 +69,10 @@ export function setupEditor(getStays, save) {
     try {
       await save(record, editing)
       suggestedStart = editing ? "" : record.endDate
-      showToast(editing ? "Stay updated." : "Stay added.")
+      showToast(editing ? t("Stay updated.") : t("Stay added."))
       dialog.close()
     } catch (error) {
-      message.textContent = error.message || "Could not save the stay."
+      message.textContent = t(error.message || "Could not save the stay.")
     } finally {
       submit.disabled = false
     }
@@ -80,14 +81,14 @@ export function setupEditor(getStays, save) {
 
 export function openEditor(stay = null, date = suggestedStart, place = "") {
   editing = stay
-  country.value = stay?.country || place
+  country.value = countryName(stay?.country || place)
   start.value = stay?.startDate || date
   end.value = stay?.endDate || ""
   notes.value = stay?.notes || ""
   message.textContent = ""
   hideSuggestions()
-  byId("formTitle").textContent = editing ? "Edit stay" : "Add a stay"
-  submit.textContent = editing ? "Save changes" : "Add stay"
+  byId("formTitle").textContent = editing ? t("Edit stay") : t("Add a stay")
+  submit.textContent = editing ? t("Save changes") : t("Add stay")
   dialog.showModal()
 }
 
@@ -109,18 +110,19 @@ function suggest(stays) {
   const query = normalizeCountryKey(country.value)
   const visited = new Set(stays.filter((stay) => getStayStatus(stay) !== "upcoming")
     .map((stay) => normalizeCountryKey(stay.country)))
-  const matches = PLACES.map((name) => ({
-    country: name,
-    visited: visited.has(normalizeCountryKey(name)),
-    match: matchCountrySuggestion(name, query)
-  })).filter((item) => item.match).sort(compareCountrySuggestions)
+  const matches = PLACES.map((country) => {
+    const name = countryName(country)
+    const key = normalizeCountryKey(country)
+    const match = matchCountrySuggestion(normalizeCountryKey(name), key, query)
+    return { country, name, visited: visited.has(key), match }
+  }).filter((item) => item.match).sort(compareCountrySuggestions)
   suggestions.replaceChildren(...matches.map((item, index) => {
     const option = element("div", "country-suggestion")
     option.id = `place-${index}`
-    option.dataset.name = item.country
+    option.dataset.name = item.name
     option.setAttribute("role", "option")
     const name = element("span")
-    appendHighlightedText(name, item.country, item.match.start, item.match.end)
+    appendHighlightedText(name, item.name, item.match.start, item.match.end)
     option.append(element("span", "flag", countryFlag(item.country)), name)
     return option
   }))
@@ -129,36 +131,20 @@ function suggest(stays) {
   country.setAttribute("aria-expanded", String(!suggestions.hidden))
 }
 
-function matchCountrySuggestion(country, query) {
-  const name = normalizeCountryKey(country)
-  if (!query) {
-    return { rank: 4, distance: 0, start: -1, end: -1 }
-  }
-
-  if (name === query) {
-    return { rank: 0, distance: 0, start: 0, end: query.length }
-  }
+function matchCountrySuggestion(name, englishName, query) {
+  if (!query) return { rank: 4, distance: 0, start: -1, end: -1 }
+  if (name === query) return { rank: 0, distance: 0, start: 0, end: query.length }
 
   const start = name.indexOf(query)
-  if (start === 0) {
-    return { rank: 1, distance: 0, start, end: start + query.length }
+  if (start >= 0) {
+    return { rank: start === 0 ? 1 : 2, distance: 0, start, end: start + query.length }
   }
-
-  if (start > 0) {
-    return { rank: 2, distance: 0, start, end: start + query.length }
+  if (englishName.includes(query)) {
+    return { rank: 2, distance: 0, start: -1, end: -1 }
   }
 
   const fuzzy = findFuzzyCountryMatch(name, query)
-  if (!fuzzy) {
-    return null
-  }
-
-  return {
-    rank: 3,
-    distance: fuzzy.distance,
-    start: fuzzy.start,
-    end: fuzzy.end
-  }
+  return fuzzy && { rank: 3, ...fuzzy }
 }
 
 function compareCountrySuggestions(a, b) {
@@ -166,7 +152,7 @@ function compareCountrySuggestions(a, b) {
     || Number(b.visited) - Number(a.visited)
     || a.match.distance - b.match.distance
     || a.match.start - b.match.start
-    || a.country.localeCompare(b.country)
+    || compareNames(a.name, b.name)
 }
 
 function findFuzzyCountryMatch(name, query) {

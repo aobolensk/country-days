@@ -1,7 +1,10 @@
 import { formatDateRange } from "./dates.js"
-import { byId, showToast } from "./ui.js"
+import { locale, t } from "./i18n.js"
+import { countryName } from "./places.js"
+import { byId, element, showToast } from "./ui.js"
 
 let syncStatus = {}
+let conflicts = []
 
 export function setupAccount(syncEngine) {
   byId("syncButton").addEventListener("click", () => {
@@ -12,53 +15,66 @@ export function setupAccount(syncEngine) {
     }
   })
   byId("signOutButton").addEventListener("click", () => {
-    syncEngine.disconnect().catch((error) => showToast(error.message))
+    syncEngine.disconnect().catch((error) => showToast(t(error.message)))
   })
   byId("automaticSyncInput").addEventListener("change", () => {
-    syncEngine.setAutomatic(byId("automaticSyncInput").checked).catch((error) => showToast(error.message))
+    syncEngine.setAutomatic(byId("automaticSyncInput").checked).catch((error) => showToast(t(error.message)))
   })
 }
 
 export function renderSyncStatus(status, syncEngine) {
   syncStatus = status
+  byId("automaticSyncInput").checked = status.automatic
+  renderAccount(syncEngine)
+}
+
+export function refreshAccountLanguage(syncEngine) {
+  if (!syncStatus.providers) return
+  renderAccount(syncEngine)
+  renderConflicts(syncEngine)
+}
+
+function renderAccount(syncEngine) {
+  const status = syncStatus
+  byId("accountPage").hidden = status.signedIn || !status.providers.some((provider) => provider.configured)
+  byId("accountDetails").hidden = !status.signedIn
+  byId("syncSettings").hidden = !status.signedIn
   const busy = status.connecting || status.syncing
-  byId("syncButton").hidden = !status.configured
-  byId("syncButton").disabled = busy || !status.configured || (!status.ready && !status.error)
+  const syncButton = byId("syncButton")
+  syncButton.hidden = !status.configured
+  syncButton.disabled = busy || !status.configured || (!status.ready && !status.error)
+  let accountMessage = status.providers.some((provider) => provider.ready) ? "" : t("Loading sign-in...")
   let syncMessage
   if (status.connecting) {
-    byId("syncButton").textContent = "Connecting..."
-    syncMessage = "Signing in..."
+    syncButton.textContent = t("Connecting...")
+    syncMessage = t("Signing in...")
+    accountMessage = syncMessage
   } else if (status.syncing) {
-    byId("syncButton").textContent = "Syncing..."
-    syncMessage = "Syncing with your storage account..."
+    syncButton.textContent = t("Syncing...")
+    syncMessage = t("Syncing with your storage account...")
   } else {
-    byId("syncButton").textContent = status.connected ? "Sync now" : `Reconnect ${status.providerName}`
+    syncButton.textContent = status.connected ? t("Sync now") : t("Reconnect {provider}", { provider: status.providerName })
     if (!status.connected) {
-      syncMessage = "Reconnect your storage account to sync."
+      syncMessage = t("Reconnect your storage account to sync.")
     } else if (status.lastSyncedAt) {
-      syncMessage = `Last synced ${new Date(status.lastSyncedAt).toLocaleString()}.`
+      syncMessage = t("Last synced {date}.", { date: new Date(status.lastSyncedAt).toLocaleString(locale) })
     } else {
-      syncMessage = "Ready to sync."
+      syncMessage = t("Ready to sync.")
     }
     if (status.pending) {
-      syncMessage += " Changes are waiting to sync."
+      syncMessage += " " + t("Changes are waiting to sync.")
     }
   }
-  byId("syncStatus").textContent = status.error || syncMessage
+  const failure = status.error?.match(/^Google Drive could not sync \((\d+)\)/)
+  const error = failure
+    ? t("Google Drive could not sync ({code}). Local changes remain saved. Try again when Drive access is available.", { code: failure[1] })
+    : t(status.error)
+  byId("syncStatus").textContent = error || syncMessage
+  byId("accountStatus").textContent = error || accountMessage
   byId("signOutButton").disabled = status.connecting
   byId("automaticSyncInput").disabled = !status.signedIn
-  byId("automaticSyncInput").checked = status.automatic
   byId("settingsEmail").textContent = status.email
   byId("settingsProvider").textContent = status.providerName
-  let accountMessage = ""
-  if (status.connecting) {
-    accountMessage = "Signing in..."
-  } else if (!status.providers.some((provider) => provider.configured)) {
-    accountMessage = "Sign-in is not configured for this site."
-  } else if (!status.providers.some((provider) => provider.ready)) {
-    accountMessage = "Loading sign-in..."
-  }
-  byId("accountStatus").textContent = status.error || accountMessage
   for (const provider of status.providers) {
     let button = document.getElementById(`provider-${provider.id}`)
     if (!button) {
@@ -75,49 +91,51 @@ export function renderSyncStatus(status, syncEngine) {
     }
     button.hidden = !provider.configured
     button.disabled = busy || !provider.configured || (!provider.ready && !provider.error)
-    button.textContent = !provider.ready && provider.error ? `Retry ${provider.name}` : provider.signInLabel
+    button.textContent = !provider.ready && provider.error ? t("Retry {provider}", { provider: provider.name }) : t(provider.signInLabel)
   }
   renderAccountNavigation()
 }
 
 function renderAccountNavigation() {
-  byId("accountLink").hidden = !syncStatus.providers?.some((provider) => provider.configured)
-  byId("accountLabel").textContent = syncStatus.signedIn ? syncStatus.email || "Account" : "Sign in"
-  byId("accountLink").href = syncStatus.signedIn ? "#settings" : "#account"
-  byId("accountLink").title = syncStatus.signedIn ? "Account settings" : "Sign in"
-  byId("accountAttention").hidden = !syncStatus.signedIn || !(syncStatus.error
-    || !syncStatus.connected || syncStatus.pending || !byId("syncConflicts").hidden)
+  const { signedIn, connected, pending, error } = syncStatus
+  byId("syncConflicts").hidden = !signedIn || !conflicts.length
+  const email = signedIn && syncStatus.email
+  byId("accountLabel").hidden = !email
+  byId("accountLabel").textContent = email || ""
+  const needsAttention = error || !connected || pending || conflicts.length
+  byId("accountAttention").hidden = !signedIn || !needsAttention
 }
 
 export async function renderSyncConflicts(syncEngine) {
-  const conflicts = await syncEngine.getConflicts()
-  byId("syncConflicts").hidden = !conflicts.length
+  conflicts = await syncEngine.getConflicts()
+  renderConflicts(syncEngine)
+  renderAccountNavigation()
+}
+
+function conflictLabel(record) {
+  return `${countryName(record.country)}, ${formatDateRange(record)}`
+}
+
+function renderConflicts(syncEngine) {
   byId("syncConflictList").replaceChildren()
   for (const conflict of conflicts) {
-    const group = document.createElement("div")
-    group.className = "sync-conflict"
-    const title = document.createElement("h3")
+    const group = element("div", "sync-conflict")
     const live = conflict.versions.find((version) => version.record)
-    title.textContent = `${live.record.country}, ${formatDateRange(live.record)}`
-    group.append(title)
+    group.append(element("h3", "", conflictLabel(live.record)))
     for (const version of conflict.versions) {
-      const option = document.createElement("div")
-      option.className = "sync-version"
-      const details = document.createElement("p")
-      details.textContent = version.record
-        ? `${version.record.country}, ${formatDateRange(version.record)}${version.record.notes ? `\n${version.record.notes}` : ""}`
-        : "Deleted on another device"
-      const button = document.createElement("button")
+      const { record } = version
+      const option = element("div", "sync-version")
+      const details = element("p", "", record ? conflictLabel(record) : t("Deleted on another device"))
+      if (record?.notes) details.append("\n" + record.notes)
+      const button = element("button", "button secondary compact", record ? t("Keep this version") : t("Keep deletion"))
       button.type = "button"
-      button.className = "button secondary compact"
-      button.textContent = version.record ? "Keep this version" : "Keep deletion"
       button.addEventListener("click", async () => {
         button.disabled = true
         try {
           await syncEngine.resolveConflict(conflict, version)
         } catch (error) {
           button.disabled = false
-          showToast(error.message || "Could not resolve this conflict.")
+          showToast(t(error.message || "Could not resolve this conflict."))
         }
       })
       option.append(details, button)
@@ -125,5 +143,4 @@ export async function renderSyncConflicts(syncEngine) {
     }
     byId("syncConflictList").append(group)
   }
-  renderAccountNavigation()
 }

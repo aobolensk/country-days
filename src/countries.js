@@ -1,7 +1,8 @@
-import { count, formatDate, formatNumber } from "./dates.js"
+import { formatDate } from "./dates.js"
 import { openEditor } from "./editor.js"
+import { count, formatNumber, statusLabel, t } from "./i18n.js"
 import { renderVisitHistory } from "./map.js"
-import { countryFlag, countryInitials, normalizeCountryKey, TRAVEL_AREAS } from "./places.js"
+import { countryFlag, countryInitials, countryName, normalizeCountryKey, TRAVEL_AREAS } from "./places.js"
 import { buildCountryList, filterCountries } from "./stays.js"
 import { byId, element } from "./ui.js"
 
@@ -63,10 +64,10 @@ function renderProgress(items) {
   const visited = items.filter((item) => item.visits.length).length
   const planned = items.filter((item) => !item.visits.length && item.upcoming.length).length
   const percent = 100 * visited / items.length
-  byId("visitedCount").textContent = `${visited} of ${items.length} visited`
+  byId("visitedCount").textContent = t("{visited} of {total} visited", { visited, total: items.length })
   byId("visitedPercent").textContent = `${formatNumber(Math.round(percent * 10) / 10)}%`
-  byId("plannedCount").textContent = `${count(planned, "first visit")} planned`
-  byId("remainingCount").textContent = `${items.length - visited - planned} remaining`
+  byId("plannedCount").textContent = t("First visits planned: {total}", { total: planned })
+  byId("remainingCount").textContent = t("{total} remaining", { total: items.length - visited - planned })
   byId("visitedBar").style.width = `${percent}%`
   byId("plannedBar").style.width = `${100 * planned / items.length}%`
 }
@@ -76,24 +77,26 @@ function renderCountry(item, expanded) {
   const { country, visits, days, currentCount, upcoming } = item
   row.querySelector(".flag").textContent = countryFlag(country) || countryInitials(country)
   const name = row.querySelector(".country-name")
-  name.textContent = country
-  if (!item.code) name.append(element("span", "badge", "Custom"))
+  const label = countryName(country)
+  name.textContent = label
+  if (!item.code) name.append(element("span", "badge", t("Custom")))
   const status = currentCount ? "current" : visits.length ? "visited" : upcoming.length ? "upcoming" : "unvisited"
   const pill = row.querySelector(".status-pill")
-  pill.textContent = status
+  pill.textContent = statusLabel(status)
   pill.classList.add("status-" + status)
-  const last = currentCount ? "Ongoing" : item.last ? formatDate(item.last) : ""
+  const last = currentCount ? t("Ongoing") : item.last ? formatDate(item.last) : ""
   const next = upcoming.length ? formatDate(upcoming[0].startDate) : ""
   const metrics = row.querySelector(".country-metrics")
-  const labels = [count(visits.length, "visit"), count(days, "day"), last && `Last visit ${last}`, next && `Next visit ${next}`]
+  const labels = [count(visits.length, "visit"), count(days, "day"),
+    last && t("Last visit {date}", { date: last }), next && t("Next visit {date}", { date: next })]
   for (const value of [formatNumber(visits.length), formatNumber(days), last, next]) {
     metrics.append(element("span", value ? "" : "muted-text", value || "-"))
   }
-  row.querySelector("summary").setAttribute("aria-label", [country, status, ...labels].filter(Boolean).join(", "))
+  row.querySelector("summary").setAttribute("aria-label", [label, pill.textContent, ...labels].filter(Boolean).join(", "))
   if (visits.length || upcoming.length) {
     const summary = visits.length ? labels.slice(0, 2) : []
-    if (last && !currentCount) summary.push(`Last ${last}`)
-    if (next) summary.push(`Next ${next}`)
+    if (last && !currentCount) summary.push(labels[2])
+    if (next) summary.push(labels[3])
     for (const text of summary) metrics.append(element("span", "mobile-metric", text))
   }
   row.addEventListener("toggle", () => row.append(renderDetails(item)), { once: true })
@@ -111,9 +114,9 @@ function renderDetails(item) {
   else link.hidden = true
   const stats = details.querySelector("dl")
   if (item.visits.length) {
-    stats.append(element("dt", "", "First visit"), element("dd", "", formatDate(item.first)),
-      element("dt", "", "Last visit"), element("dd", "", item.currentCount ? "Ongoing" : formatDate(item.last)),
-      element("dt", "", "Longest stay"), element("dd", "", count(item.longest, "day")))
+    stats.append(element("dt", "", t("First visit")), element("dd", "", formatDate(item.first)),
+      element("dt", "", t("Last visit")), element("dd", "", item.currentCount ? t("Ongoing") : formatDate(item.last)),
+      element("dt", "", t("Longest stay")), element("dd", "", count(item.longest, "day")))
   } else {
     stats.hidden = true
     details.querySelector("h3").hidden = true

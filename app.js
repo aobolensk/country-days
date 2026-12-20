@@ -1,25 +1,35 @@
-import { renderSyncConflicts, renderSyncStatus, setupAccount } from "./src/account.js"
+import { refreshAccountLanguage, renderSyncConflicts, renderSyncStatus, setupAccount } from "./src/account.js"
 import { setupCalendar } from "./src/calendar.js"
 import { setupCountries } from "./src/countries.js"
 import { exportCsv, importCsv } from "./src/csv.js"
 import { setupDashboard } from "./src/dashboard.js"
-import { count, todayIso } from "./src/dates.js"
+import { todayIso } from "./src/dates.js"
 import { openEditor, setupEditor } from "./src/editor.js"
+import { count, t } from "./src/i18n.js"
 import { setupMap, showMap } from "./src/map.js"
 import { getAvailableYears } from "./src/stays.js"
-import { byId, showToast } from "./src/ui.js"
+import { byId, setupLanguage, showToast } from "./src/ui.js"
 
+const titles = {
+  dashboard: "Travel overview", calendar: "Calendar", map: "Map", countries: "Countries", settings: "Settings"
+}
 const yearFilter = byId("yearFilter")
 const showDashboard = setupDashboard((stay) => syncEngine.deleteStay(stay))
 const showCalendar = setupCalendar()
 const showCountries = setupCountries()
 let stays = []
 let syncEngine
-let signedIn = false
+let startupError = ""
 
 document.addEventListener("DOMContentLoaded", init)
 
 async function init() {
+  setupLanguage(() => {
+    renderPage()
+    refreshAccountLanguage(syncEngine)
+    byId("startupError").textContent = t(startupError)
+    byId("toast").hidden = true
+  })
   setupMap()
   window.addEventListener("hashchange", renderPage)
   yearFilter.addEventListener("change", renderPage)
@@ -44,17 +54,13 @@ async function init() {
         stays = await db.stays.toArray()
         const previous = yearFilter.value
         const years = getAvailableYears(stays)
-        yearFilter.replaceChildren(new Option("All years", ""), ...years.map((year) => new Option(year, year)))
+        yearFilter.replaceChildren(yearFilter.options[0], ...years.map((year) => new Option(year, year)))
         if (years.includes(previous)) yearFilter.value = previous
         renderPage()
         await renderSyncConflicts(syncEngine)
       },
       onStatus(status) {
         renderSyncStatus(status, syncEngine)
-        if (signedIn !== status.signedIn) {
-          signedIn = status.signedIn
-          renderPage()
-        }
       }
     })
     setupAccount(syncEngine)
@@ -63,28 +69,27 @@ async function init() {
     setupActions(db)
     byId("storageStatus").hidden = false
   } catch (error) {
-    byId("startupError").textContent = error.message || "Could not open IndexedDB in this browser."
+    startupError = error.message || "Could not open IndexedDB in this browser."
+    byId("startupError").textContent = t(startupError)
     byId("startupError").hidden = false
   }
 }
 
 function renderPage() {
-  const [route, code] = window.location.hash.slice(1).split("/")
-  const account = route === "account" || route === "settings"
-  const page = account ? (signedIn ? "settings" : "account")
-    : ["map", "calendar", "countries"].includes(route) ? route : "dashboard"
-  const titles = { dashboard: "Travel overview", calendar: "Calendar", map: "Map", countries: "Countries",
-    account: "Sign in", settings: "Settings" }
+  const [hash, code] = window.location.hash.slice(1).split("/")
+  const route = hash === "account" ? "settings" : hash
+  const page = Object.hasOwn(titles, route) ? route : "dashboard"
+  const title = t(titles[page])
   const openingMap = page === "map" && byId("mapPage").hidden
   for (const name of Object.keys(titles)) {
     byId(name + "Page").hidden = name !== page
   }
   document.querySelectorAll(".topbar [aria-current]").forEach((link) => link.removeAttribute("aria-current"))
-  byId(account ? "accountLink" : page + "Link").setAttribute("aria-current", "page")
-  document.title = page === "dashboard" ? "Country Days" : `${titles[page]} | Country Days`
-  byId("pageHeader").hidden = account || page === "map"
+  byId(page === "settings" ? "accountLink" : page + "Link").setAttribute("aria-current", "page")
+  document.title = page === "dashboard" ? "Country Days" : `${title} | Country Days`
+  byId("pageHeader").hidden = page === "settings" || page === "map"
   yearFilter.parentElement.hidden = page === "countries"
-  byId("pageTitle").textContent = titles[page]
+  byId("pageTitle").textContent = title
   if (page === "dashboard") showDashboard(stays, yearFilter.value)
   if (page === "calendar") showCalendar(stays, yearFilter.value)
   if (openingMap && code) window.scrollTo(0, 0)
@@ -111,7 +116,7 @@ function setupActions(db) {
         (records) => syncEngine.importStays(records))
       showToast(result)
     } catch (error) {
-      showToast(error.message || "Could not import the CSV file.")
+      showToast(t(error.message || "Could not import the CSV file."))
     }
   })
   byId("exportButton").disabled = false
@@ -126,9 +131,9 @@ function setupActions(db) {
       anchor.click()
       anchor.remove()
       URL.revokeObjectURL(anchor.href)
-      showToast(`Exported ${count(records.length, "stay")}.`)
+      showToast(t("Exported {stays}.", { stays: count(records.length, "stay") }))
     } catch (error) {
-      showToast(error.message || "Could not export the CSV file.")
+      showToast(t(error.message || "Could not export the CSV file."))
     }
   })
 }
