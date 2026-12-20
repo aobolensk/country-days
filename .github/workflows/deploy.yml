@@ -30,7 +30,7 @@ jobs:
           mkdir _site
           cp styles.css app.js sync.js google-drive.js build-info.js service-worker.js manifest.webmanifest _site/
           sed -i "s/const commit = \"development\";/const commit = \"${GITHUB_SHA}\";/" _site/build-info.js
-          cp -R icons _site/icons
+          cp -R icons src _site/
           : "${GOOGLE_CLIENT_ID:?Set the GOOGLE_CLIENT_ID repository secret before deploying}"
           envsubst '$GOOGLE_CLIENT_ID' < index.html > _site/index.html
       - uses: actions/configure-pages@v6

@@ -18,8 +18,8 @@ Export `GOOGLE_CLIENT_ID` separately from Actions secrets, then build and serve:
 
 ```sh
 mkdir -p _site
-cp styles.css app.js sync.js google-drive.js service-worker.js manifest.webmanifest _site/
-cp -R icons _site/icons
+cp styles.css app.js sync.js google-drive.js build-info.js service-worker.js manifest.webmanifest _site/
+cp -R icons src _site/
 envsubst '$GOOGLE_CLIENT_ID' < index.html > _site/index.html
 python3 -m http.server 8000 --directory _site
 ```

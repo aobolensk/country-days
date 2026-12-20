@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#05070b">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f7fb">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#10141e">
     <meta name="google-client-id" content="$GOOGLE_CLIENT_ID">
     <title>Country Days</title>
     <link rel="manifest" href="manifest.webmanifest">
@@ -12,240 +13,169 @@
     <script defer src="https://cdn.jsdelivr.net/npm/dexie@4/dist/dexie.min.js"></script>
     <script defer src="sync.js"></script>
     <script defer src="google-drive.js"></script>
-    <script defer src="app.js"></script>
+    <script type="module" src="app.js"></script>
     <script defer src="build-info.js"></script>
   </head>
   <body>
-    <div class="app-shell">
-      <header class="topbar">
-        <div>
-          <p class="eyebrow">Personal travel log</p>
-          <h1>Country Days</h1>
-        </div>
-        <div class="topbar-actions" aria-label="Actions">
-          <button class="button secondary" id="importButton" type="button">Import CSV</button>
-          <button class="button secondary" id="exportButton" type="button">Export CSV</button>
+    <header class="topbar">
+      <div class="container">
+        <a class="brand" href="#dashboard"><img src="icons/icon.svg" width="36" height="36" alt="">Country Days</a>
+        <nav class="page-nav" aria-label="Pages">
+          <a id="dashboardLink" href="#dashboard" aria-current="page"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#dashboard"/></svg> Dashboard</a>
+          <a id="calendarLink" href="#calendar"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#calendar"/></svg> Calendar</a>
+          <a id="mapLink" href="#map"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#map"/></svg> Map</a>
+        </nav>
+        <div class="topbar-actions">
+          <button class="button secondary" id="importButton" data-import aria-label="Import CSV" title="Import CSV" disabled>
+            <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#upload"/></svg> <span>Import CSV</span>
+          </button>
+          <button class="button secondary" id="exportButton" aria-label="Export CSV" title="Export CSV" disabled>
+            <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#download"/></svg> <span>Export CSV</span>
+          </button>
           <a class="button secondary account-button" id="accountLink" href="#account" hidden>
-            <span id="accountLabel">Sign in</span>
+            <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#user"/></svg> <span id="accountLabel">Sign in</span>
             <span class="account-indicator" id="accountAttention" aria-label="Sync needs attention" hidden></span>
           </a>
           <input id="csvFileInput" type="file" accept=".csv,text/csv" hidden>
         </div>
-      </header>
+      </div>
+    </header>
 
-      <nav class="page-nav" aria-label="Pages">
-        <a class="button secondary" id="dashboardLink" href="#dashboard" aria-current="page">Dashboard</a>
-        <a class="button secondary" id="mapLink" href="#map">Map</a>
-      </nav>
+    <div class="container">
+      <p class="error" id="startupError" role="alert" hidden></p>
+      <div class="page-header" id="pageHeader">
+        <h1 id="pageTitle">Travel overview</h1>
+        <div class="actions">
+          <label class="select with-icon">
+            <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#calendar"/></svg>
+            <select id="yearFilter" aria-label="Filter by year"><option value="">All years</option></select>
+            <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#down"/></svg>
+          </label>
+          <button class="button primary" id="addStayButton" data-add disabled><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#plus"/></svg> Add stay</button>
+        </div>
+      </div>
 
-      <main class="account-page" id="accountPage" aria-labelledby="accountTitle" hidden>
-        <section class="account-panel">
-          <p class="eyebrow">Your account</p>
-          <h2 id="accountTitle">Sign in</h2>
-          <p class="muted-text">Choose a storage service to sync your stays across devices.</p>
-          <div class="provider-options" id="providerOptions"></div>
-          <p class="muted-text" id="accountStatus" role="status" aria-live="polite"></p>
-          <p class="muted-text account-privacy">Your data is stored in your own connected account. You can keep using this device without signing in.</p>
+      <main id="dashboardPage" aria-label="Travel overview">
+        <section class="stats-grid" aria-label="Summary">
+          <article class="panel stat-card">
+            <h2><span class="stat-icon blue"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#globe"/></svg></span>Countries logged</h2>
+            <p class="value" id="countryCount">0</p>
+            <p class="detail" id="countryDetail">0 stays recorded</p>
+          </article>
+          <article class="panel stat-card">
+            <h2><span class="stat-icon violet"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#days"/></svg></span>Days tracked</h2>
+            <p class="value" id="dayCount">0</p>
+            <div class="detail" id="thisYear">
+              <span id="yearDetail">0 countries this year</span>
+              <ul class="tooltip" role="tooltip" id="topCountries" hidden></ul>
+            </div>
+          </article>
+          <article class="panel stat-card">
+            <h2><span class="stat-icon green"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#pin"/></svg></span>Current stay</h2>
+            <p class="value place" id="currentStay">-</p>
+            <p class="detail" id="currentDetail">No active stay</p>
+          </article>
+          <article class="panel stat-card">
+            <h2><span class="stat-icon orange"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#plane"/></svg></span>Next stay</h2>
+            <p class="value place" id="nextStay">-</p>
+            <p class="detail" id="nextDetail">No upcoming stays</p>
+          </article>
         </section>
-      </main>
 
-      <main class="account-page" id="settingsPage" aria-labelledby="settingsTitle" hidden>
-        <section class="account-panel">
-          <div class="panel-header">
-            <div>
-              <p class="eyebrow">Your account</p>
-              <h2 id="settingsTitle">Settings</h2>
-            </div>
-            <button class="button ghost compact" id="signOutButton" type="button">Sign out</button>
-          </div>
-          <p class="account-email" id="settingsEmail"></p>
-          <p class="muted-text" id="settingsProvider"></p>
-          <section class="sync-settings" aria-labelledby="syncSettingsTitle">
-            <h3 id="syncSettingsTitle">Synchronization</h3>
-            <p class="muted-text" id="syncStatus" role="status" aria-live="polite"></p>
-            <button class="button secondary" id="syncButton" type="button" disabled>Sync now</button>
-            <label class="sync-automatic">
-              <input id="automaticSyncInput" type="checkbox" disabled>
-              <span>Automatically sync while this app is open</span>
-            </label>
-            <p class="muted-text account-privacy">Changes are saved on this device while offline. Reconnect your storage account when access expires.</p>
-          </section>
-          <section class="sync-settings" id="syncConflicts" aria-labelledby="syncConflictsTitle" hidden>
-            <h3 id="syncConflictsTitle">Choose which changes to keep</h3>
-            <p class="muted-text">These stays changed on more than one device. Choose a version for each stay to update all devices.</p>
-            <div id="syncConflictList"></div>
-          </section>
-        </section>
-      </main>
-
-      <main class="app-layout" id="dashboardPage">
-        <aside class="entry-panel" id="entryPanel" aria-labelledby="formTitle">
-          <div class="panel-header">
-            <div class="entry-panel-heading">
-              <p class="eyebrow">Stay input</p>
-              <h2 id="formTitle">Add a stay</h2>
-            </div>
-            <button class="button secondary compact entry-form-toggle" id="entryFormToggle" type="button" aria-expanded="false" aria-controls="stayForm">Add a stay</button>
-            <button class="button ghost compact" id="cancelEditButton" type="button" hidden>Cancel</button>
-          </div>
-
-          <form id="stayForm" novalidate>
-            <input id="stayId" type="hidden">
-
-            <label class="field country-field">
-              <span>Country</span>
-              <input id="countryInput" name="country" type="text" autocomplete="off" required placeholder="Japan" aria-autocomplete="list" aria-controls="countrySuggestions" aria-expanded="false">
-              <div class="country-suggestions" id="countrySuggestions" role="listbox" hidden></div>
-            </label>
-
-            <div class="date-grid">
-              <label class="field">
-                <span>Start day</span>
-                <input id="startDateInput" name="startDate" type="date" required>
-              </label>
-
-              <label class="field">
-                <span>End date</span>
-                <input id="endDateInput" name="endDate" type="date">
-              </label>
-            </div>
-
-            <label class="field">
-              <span>Notes</span>
-              <textarea id="notesInput" name="notes" rows="4" placeholder="Optional context"></textarea>
-            </label>
-
-            <p class="form-message" id="formMessage" role="status" aria-live="polite"></p>
-
-            <button class="button primary full" id="submitButton" type="submit">Add stay</button>
-          </form>
-
-        </aside>
-
-        <section class="dashboard" aria-label="Days dashboard">
-          <div class="stats-grid" id="statsGrid"></div>
-
-          <div class="calendar-toggle-row">
-            <label class="year-filter">
-              <span>Year</span>
-              <select id="yearFilter" aria-label="Filter dashboard by year">
-                <option value="">All years</option>
-              </select>
-            </label>
-            <button class="button secondary icon-toggle" id="calendarToggleButton" type="button" aria-label="Show calendar" data-tooltip="Show calendar" aria-expanded="false" aria-controls="calendarPanel">📅</button>
-            <button class="button secondary icon-toggle" id="areaToggleButton" type="button" aria-label="Show area totals" data-tooltip="Show area totals" aria-expanded="false" aria-controls="areaBreakdownPanel">🌐</button>
-            <button class="button secondary icon-toggle" id="countryToggleButton" type="button" aria-label="Hide country totals" data-tooltip="Hide country totals" aria-expanded="true" aria-controls="countryBreakdownPanel">📍</button>
-            <button class="button secondary icon-toggle" id="yearToggleButton" type="button" aria-label="Hide yearly days" data-tooltip="Hide yearly days" aria-expanded="true" aria-controls="yearBreakdownPanel">📊</button>
-          </div>
-
-          <section class="calendar-panel" id="calendarPanel" aria-labelledby="calendarTitle" hidden>
-            <div class="panel-header calendar-heading">
-              <div>
-                <p class="eyebrow">Calendar</p>
-                <h2 id="calendarTitle">Daily flags</h2>
-              </div>
-              <div class="calendar-controls" aria-label="Calendar navigation">
-                <button class="button ghost compact" id="prevMonthButton" type="button">Prev</button>
-                <p class="calendar-month" id="calendarMonthLabel" aria-live="polite"></p>
-                <button class="button ghost compact" id="todayMonthButton" type="button">Today</button>
-                <button class="button ghost compact" id="nextMonthButton" type="button">Next</button>
-              </div>
-            </div>
-            <div class="calendar-weekdays" aria-hidden="true">
-              <span>Mon</span>
-              <span>Tue</span>
-              <span>Wed</span>
-              <span>Thu</span>
-              <span>Fri</span>
-              <span>Sat</span>
-              <span>Sun</span>
-            </div>
-            <div class="calendar-grid" id="calendarGrid"></div>
-            <p class="calendar-summary" id="calendarSummary"></p>
-          </section>
-
-          <section class="analytics-panel" id="areaBreakdownPanel" aria-labelledby="areaBreakdownTitle" hidden>
-            <div class="panel-header">
-              <div>
-                <p class="eyebrow">Travel areas</p>
-                <h2 id="areaBreakdownTitle">Days by area</h2>
-              </div>
-            </div>
-            <div class="bar-list" id="areaBreakdown"></div>
-            <button class="button secondary compact breakdown-more" id="areaBreakdownMore" type="button" aria-controls="areaBreakdown" hidden>Show more</button>
-          </section>
-
-          <section class="split-grid">
-            <div class="analytics-panel" id="countryBreakdownPanel" aria-labelledby="countryBreakdownTitle">
-              <div class="panel-header">
-                <div>
-                  <p class="eyebrow">Countries</p>
-                  <h2 id="countryBreakdownTitle">Days by country</h2>
-                </div>
-              </div>
-              <div class="bar-list" id="countryBreakdown"></div>
-              <button class="button secondary compact breakdown-more" id="countryBreakdownMore" type="button" aria-controls="countryBreakdown" hidden>Show more</button>
-            </div>
-
-            <div class="analytics-panel" id="yearBreakdownPanel" aria-labelledby="yearBreakdownTitle">
-              <div class="panel-header">
-                <div>
-                  <p class="eyebrow">Timeline</p>
-                  <h2 id="yearBreakdownTitle">Yearly days</h2>
-                </div>
-              </div>
-              <div class="bar-list" id="yearBreakdown"></div>
-              <button class="button secondary compact breakdown-more" id="yearBreakdownMore" type="button" aria-controls="yearBreakdown" hidden>Show more</button>
-            </div>
-          </section>
-
-          <section class="table-panel" aria-labelledby="tableTitle">
-            <div class="panel-header table-heading">
-              <div>
-                <p class="eyebrow">Ledger</p>
-                <h2 id="tableTitle">Recorded stays</h2>
-              </div>
+        <div class="dashboard">
+          <section class="panel ledger" aria-labelledby="tableTitle">
+            <div class="table-heading">
+              <h2 id="tableTitle">Stays <span class="badge" id="stayCount">0</span></h2>
               <div class="table-tools">
-                <label class="tool-field">
-                  <span>Search</span>
-                  <input id="searchInput" type="search" placeholder="Country or note">
+                <label class="search">
+                  <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#search"/></svg>
+                  <input id="searchInput" type="search" placeholder="Search stays" aria-label="Search country or note">
                 </label>
-                <label class="tool-field">
-                  <span>Status</span>
-                  <select id="statusFilter">
-                    <option value="all">All</option>
+                <label class="select">
+                  <select id="statusFilter" aria-label="Filter by status">
+                    <option value="all">All statuses</option>
                     <option value="current">Current</option>
                     <option value="past">Past</option>
                     <option value="upcoming">Upcoming</option>
                   </select>
+                  <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#down"/></svg>
                 </label>
-                <label class="tool-field">
-                  <span>Sort</span>
-                  <select id="sortSelect">
-                    <option value="newest">Newest start</option>
-                    <option value="oldest">Oldest start</option>
+                <label class="select with-icon sort">
+                  <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#sort"/></svg>
+                  <select id="sortSelect" aria-label="Sort stays">
+                    <option value="newest">Newest</option>
+                    <option value="oldest">Oldest</option>
                     <option value="country">Country</option>
                     <option value="days">Most days</option>
                   </select>
+                  <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#down"/></svg>
                 </label>
               </div>
             </div>
-
-            <div class="stay-list" id="staysTableBody"></div>
-            <div class="empty-state" id="emptyState" hidden>
+            <div class="empty-state" id="emptyState">
+              <img src="icons/journey.svg" width="320" height="180" alt="">
               <h3>No stays yet</h3>
-              <p>Add a stay manually or import a CSV with country, start_date, end_date, and notes columns.</p>
+              <p>Add your first stay or import a CSV to start tracking.</p>
+              <div class="actions">
+                <button class="button primary" data-add disabled><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#plus"/></svg> Add stay</button>
+                <button class="button secondary" data-import disabled><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#upload"/></svg> Import CSV</button>
+              </div>
             </div>
+            <div class="empty-state" id="noMatches" hidden>
+              <p>No stays match your filters.</p>
+              <button class="button secondary" id="clearFilters">Clear filters</button>
+            </div>
+            <div id="staysTableBody"></div>
           </section>
-        </section>
+
+          <aside class="insights" aria-label="Travel insights">
+            <a class="panel preview" href="#map">
+              <div class="panel-header">
+                <h2>World map</h2>
+                <span class="text-link">View map <svg class="icon" aria-hidden="true"><use href="icons/ui.svg#arrow"/></svg></span>
+              </div>
+              <svg viewBox="0 0 18000 7800" class="mini-map" aria-hidden="true">
+                <use href="icons/world.svg#world"/>
+                <g id="mapCountries"></g>
+              </svg>
+              <div class="preview-key"><span>Visited</span><span>Upcoming</span></div>
+            </a>
+            <section class="panel breakdown" aria-labelledby="breakdownTitle">
+              <h2 id="breakdownTitle">Day breakdown</h2>
+              <div class="segments" role="group" aria-label="Group days by">
+                <button data-group="country" aria-pressed="true">Country</button>
+                <button data-group="area" aria-pressed="false">Area</button>
+                <button data-group="year" aria-pressed="false">Year</button>
+              </div>
+              <div id="breakdownEmpty"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#chart"/></svg> <p>No days recorded yet</p></div>
+              <div id="barList"></div>
+              <button class="text-link" id="showMore" hidden>Show more</button>
+            </section>
+          </aside>
+        </div>
+      </main>
+
+      <main id="calendarPage" class="panel" aria-labelledby="calendarMonthLabel" hidden>
+        <div class="panel-header">
+          <h2 id="calendarMonthLabel" aria-live="polite"></h2>
+          <div class="actions">
+            <button class="button secondary square" id="prevMonthButton" aria-label="Previous month"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#next"/></svg></button>
+            <button class="button secondary" id="todayMonthButton">Today</button>
+            <button class="button secondary square" id="nextMonthButton" aria-label="Next month"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#next"/></svg></button>
+          </div>
+        </div>
+        <div class="calendar-weekdays" aria-hidden="true">
+          <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+        </div>
+        <div id="calendarGrid"></div>
+        <p id="calendarSummary" class="muted-text"></p>
       </main>
 
       <main class="map-page" id="mapPage" aria-labelledby="mapTitle" hidden>
-        <section class="map-panel">
+        <section class="panel map-panel">
           <div class="panel-header map-heading">
             <div>
-              <p class="eyebrow">Travel map</p>
-              <h2 id="mapTitle" tabindex="-1">Days around the world</h2>
+              <h2 id="mapTitle" tabindex="-1">World map</h2>
               <p class="muted-text" id="mapSummary">Days spent through today, across all recorded stays.</p>
             </div>
             <label class="tool-field">
@@ -273,7 +203,7 @@
           <div class="map-footer">
             <div class="map-legend" aria-label="Map colors">
               <span><i class="map-legend-unvisited" aria-hidden="true"></i>No days recorded</span>
-              <span class="map-legend-scale" aria-hidden="true"></span>
+              <span id="mapLegendScale" class="map-legend-scale" aria-hidden="true"></span>
               <span id="mapLegendLabel">Fewer to more days</span>
               <span><i class="map-legend-upcoming" aria-hidden="true"></i>Upcoming</span>
             </div>
@@ -281,7 +211,7 @@
           </div>
         </section>
 
-        <section class="analytics-panel map-detail" aria-labelledby="mapCountryTitle">
+        <section class="panel map-detail" aria-labelledby="mapCountryTitle">
           <h2 id="mapCountryTitle">Explore the map</h2>
           <p class="muted-text" id="mapCountryDetail" role="status" aria-live="polite">Hover over a country or choose one above to see past and upcoming stays.</p>
           <div class="map-year-breakdown" id="mapYearBreakdown" hidden>
@@ -291,13 +221,102 @@
           <div class="map-stay-list" id="mapStayList"></div>
         </section>
       </main>
+
+      <main class="account-page" id="accountPage" aria-labelledby="accountTitle" hidden>
+        <section class="panel account-panel">
+          <p class="eyebrow">Your account</p>
+          <h2 id="accountTitle">Sign in</h2>
+          <p class="muted-text">Choose a storage service to sync your stays across devices.</p>
+          <div class="provider-options" id="providerOptions"></div>
+          <p class="muted-text" id="accountStatus" role="status" aria-live="polite"></p>
+          <p class="muted-text account-privacy">Your data is stored in your own connected account. You can keep using this device without signing in.</p>
+        </section>
+      </main>
+
+      <main class="account-page" id="settingsPage" aria-labelledby="settingsTitle" hidden>
+        <section class="panel account-panel">
+          <div class="panel-header">
+            <div>
+              <p class="eyebrow">Your account</p>
+              <h2 id="settingsTitle">Settings</h2>
+            </div>
+            <button class="button ghost compact" id="signOutButton" type="button">Sign out</button>
+          </div>
+          <p class="account-email" id="settingsEmail"></p>
+          <p class="muted-text" id="settingsProvider"></p>
+          <section class="sync-settings" aria-labelledby="syncSettingsTitle">
+            <h3 id="syncSettingsTitle">Synchronization</h3>
+            <p class="muted-text" id="syncStatus" role="status" aria-live="polite"></p>
+            <button class="button secondary" id="syncButton" type="button" disabled>Sync now</button>
+            <label class="sync-automatic">
+              <input id="automaticSyncInput" type="checkbox" disabled>
+              <span>Automatically sync while this app is open</span>
+            </label>
+            <p class="muted-text account-privacy">Changes are saved on this device while offline. Reconnect your storage account when access expires.</p>
+          </section>
+          <section class="sync-settings" id="syncConflicts" aria-labelledby="syncConflictsTitle" hidden>
+            <h3 id="syncConflictsTitle">Choose which changes to keep</h3>
+            <p class="muted-text">These stays changed on more than one device. Choose a version for each stay to update all devices.</p>
+            <div id="syncConflictList"></div>
+          </section>
+        </section>
+      </main>
+
+      <footer>
+        <span id="storageStatus" hidden><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#storage"/></svg> Saved on this device</span>
+        <span>Version <a id="buildCommit">development</a></span>
+      </footer>
     </div>
 
-    <footer class="build-info" aria-label="Build version">
-      <span>Version</span>
-      <a id="buildCommit">development</a>
-    </footer>
+    <dialog id="stayDialog" aria-labelledby="formTitle">
+      <div class="panel-header">
+        <h2 id="formTitle">Add a stay</h2>
+        <button class="button square ghost" id="closeDialog" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#close"/></svg></button>
+      </div>
+      <form id="stayForm" novalidate>
+        <div class="field country-field">
+          <label for="countryInput">Country or territory</label>
+          <input id="countryInput" name="country" type="text" role="combobox" autocomplete="off" required autofocus
+            placeholder="Search or enter a country" aria-autocomplete="list" aria-controls="countrySuggestions" aria-expanded="false">
+          <div id="countrySuggestions" role="listbox" aria-label="Countries and territories" hidden></div>
+        </div>
+        <div class="date-grid">
+          <label class="field">
+            <span>Start date</span>
+            <input id="startDateInput" name="startDate" type="date" required>
+          </label>
+          <label class="field">
+            <span>End date <small>Optional</small></span>
+            <input id="endDateInput" name="endDate" type="date">
+          </label>
+        </div>
+        <label class="field">
+          <span>Notes <small>Optional</small></span>
+          <textarea id="notesInput" name="notes" rows="3" placeholder="Add a note"></textarea>
+        </label>
+        <p class="error" id="formMessage" role="alert"></p>
+        <div class="actions">
+          <button class="button secondary" id="cancelEditButton" type="button">Cancel</button>
+          <button class="button primary" id="submitButton" type="submit">Add stay</button>
+        </div>
+      </form>
+    </dialog>
 
-    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <template id="stayRow">
+      <article class="stay-card">
+        <span class="flag" aria-hidden="true"></span>
+        <div class="stay-main">
+          <div class="stay-heading"><h3></h3><span class="status-pill"></span></div>
+          <div class="stay-dates"><span></span><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#arrow"/></svg><span></span></div>
+          <p class="stay-notes"></p>
+        </div>
+        <div class="duration"><span></span><progress max="100" hidden></progress></div>
+        <div class="actions">
+          <button class="button square ghost edit"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#edit"/></svg></button>
+          <button class="button square ghost delete"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#trash"/></svg></button>
+        </div>
+      </article>
+    </template>
+    <div class="toast" id="toast" role="status" hidden></div>
   </body>
 </html>

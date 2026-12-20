@@ -8,7 +8,21 @@ const CORE_ASSETS = [
   "./google-drive.js",
   "./build-info.js",
   "./manifest.webmanifest",
-  "./icons/icon.svg"
+  "./src/account.js",
+  "./src/calendar.js",
+  "./src/csv.js",
+  "./src/dashboard.js",
+  "./src/dates.js",
+  "./src/editor.js",
+  "./src/map.js",
+  "./src/places.js",
+  "./src/stays.js",
+  "./src/ui.js",
+  "./icons/icon.svg",
+  "./icons/journey.svg",
+  "./icons/ui.svg",
+  "./icons/world.svg",
+  "https://cdn.jsdelivr.net/npm/dexie@4/dist/dexie.min.js"
 ];
 
 self.addEventListener("install", (event) => {

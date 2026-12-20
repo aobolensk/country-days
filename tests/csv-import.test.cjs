@@ -1,56 +1,23 @@
-const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const { resolve } = require("node:path");
-const { test } = require("node:test");
-const vm = require("node:vm");
-
-const appSource = readFileSync(resolve(__dirname, "../app.js"), "utf8");
+const assert = require("node:assert/strict")
+const { test } = require("node:test")
 
 function importHarness(stays, confirmed) {
-  const document = { addEventListener() {} };
-  const window = {
-    confirm(message) {
-      this.confirmations.push(message);
-      return confirmed;
-    },
-    confirmations: []
-  };
-  const context = vm.createContext({ document, window });
-  const closureEnd = appSource.lastIndexOf("})();");
-  assert.notEqual(closureEnd, -1);
-  const instrumentedSource = [
-    appSource.slice(0, closureEnd),
-    "window.__csvImportTest = { importCsv, state, setSyncEngine(value) { syncEngine = value; }, setLoadStays(value) { loadStays = value; }, setShowToast(value) { showToast = value; } };",
-    appSource.slice(closureEnd)
-  ].join("\n");
-  vm.runInContext(instrumentedSource, context);
-
-  const imported = [];
-  const persisted = [...stays];
-  const api = window.__csvImportTest;
-  api.state.stays = stays;
-  api.setSyncEngine({
-    async importStays(records) {
-      imported.push(...records);
-      persisted.push(...records);
-    }
-  });
-  api.setLoadStays(async () => {});
-  api.setShowToast(() => {});
-
+  const confirmations = []
+  const imported = []
+  const persisted = [...stays]
   return {
-    persisted,
-    imported,
-    confirmations: window.confirmations,
+    confirmations, imported, persisted,
     async importCsv(csv) {
-      await api.importCsv({
-        target: {
-          value: "selected.csv",
-          files: [{ async text() { return csv; } }]
-        }
-      });
+      const { importCsv } = await import("../src/csv.js")
+      return importCsv(csv, persisted, (message) => {
+        confirmations.push(message)
+        return confirmed
+      }, async (records) => {
+        imported.push(...records)
+        persisted.push(...records)
+      })
     }
-  };
+  }
 }
 
 const savedStay = {
@@ -117,3 +84,20 @@ test("confirming overlaps between imported rows imports the full batch", async (
   assert.deepEqual(harness.imported.map((record) => record.country), ["France", "Italy", "Spain"]);
   assert.equal(harness.persisted.length, 3);
 });
+
+test("import skips invalid end dates without turning them into ongoing stays", async () => {
+  const harness = importHarness([], true)
+  const result = await harness.importCsv("Japan,2026-01-01,2026-02-29\nCanada,2026-01-02,,")
+  assert.equal(result, "Imported 1 row, skipped 1.")
+  assert.deepEqual(harness.imported.map((stay) => stay.country), ["Canada"])
+})
+
+test("CSV round trips quotes and commas and skips duplicate rows", async () => {
+  const { exportCsv } = await import("../src/csv.js")
+  const harness = importHarness([], true)
+  const stay = { ...savedStay, notes: 'Airport, "Terminal 2"' }
+  await harness.importCsv(exportCsv([stay, stay]))
+  assert.equal(harness.imported.length, 1)
+  assert.equal(harness.imported[0].notes, stay.notes)
+  assert.equal(harness.confirmations.length, 0)
+})

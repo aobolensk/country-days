@@ -4,12 +4,14 @@ A static [browser app](https://aobolensk.github.io/country-days/) for tracking s
 
 ## Features
 
-- Track country or territory stays.
-- Track start day and optional end date.
+- Log stays by country or territory from the dashboard or calendar.
+- Filter by year and compare days by country, travel area, or year.
 - World map of visited and upcoming countries, with past and planned stay details.
 - CSV import and export using `country,start_date,end_date,notes` columns.
 - [Google Drive sync](docs/google-drive.md) across devices, with optional automatic sync and conflict resolution.
 - PWA manifest and service worker for a browser-installable experience on localhost or HTTPS.
+
+Stays include both arrival and departure days. Open stays count through today. The dashboard includes planned stays with an end date. Country totals sum each stay, while area and yearly totals count shared dates once. The map counts days through today.
 
 ## Run
 

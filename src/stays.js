@@ -1,0 +1,215 @@
+import { compareDates, dateOrdinal, daysBetweenInclusive, formatDateRange, formatNumber,
+  isIsoDate, isoFromOrdinal, todayIso } from "./dates.js"
+import { canonicalPlaceName, countryLabel, normalizeCountryKey, TRAVEL_AREAS } from "./places.js"
+
+export function validateRecord({ country, startDate, endDate }) {
+  if (!country) return "Country is required."
+  if (!isIsoDate(startDate)) return "Enter a valid start date."
+  if (endDate && !isIsoDate(endDate)) return "Enter a valid end date."
+  if (endDate && endDate < startDate) return "End date cannot be before the start date."
+  return ""
+}
+
+export function getStayStatus(stay, today = todayIso()) {
+  if (stay.startDate > today) return "upcoming"
+  return stay.endDate && stay.endDate < today ? "past" : "current"
+}
+
+export function daysForStay(stay, today = todayIso()) {
+  return daysBetweenInclusive(stay.startDate, stay.endDate || today)
+}
+
+// A future stay without an end date appears in its start year but contributes no days yet.
+function lastDate(stay, today) {
+  return stay.endDate || (stay.startDate > today ? stay.startDate : today)
+}
+
+export function getAvailableYears(stays, today = todayIso()) {
+  const years = new Set()
+  for (const stay of stays) {
+    const first = Number(stay.startDate.slice(0, 4))
+    const last = Number(lastDate(stay, today).slice(0, 4))
+    for (let year = first; year <= last; year++) {
+      years.add(String(year).padStart(4, "0"))
+    }
+  }
+  return [...years].sort().reverse()
+}
+
+export function clipStayToYear(stay, year, today = todayIso()) {
+  if (!year) return stay
+  const start = year + "-01-01"
+  const end = year + "-12-31"
+  const last = lastDate(stay, today)
+  if (stay.startDate > end || last < start) return null
+  return {
+    ...stay,
+    startDate: stay.startDate < start ? start : stay.startDate,
+    endDate: !stay.endDate && stay.startDate > today ? "" : last > end ? end : last
+  }
+}
+
+// Merge covered ranges before counting so transfers and overlapping stays share a day.
+function coveredRanges(stays, today) {
+  const ranges = []
+  for (const stay of [...stays].sort((a, b) => compareDates(a.startDate, b.startDate))) {
+    const start = dateOrdinal(stay.startDate)
+    const end = dateOrdinal(stay.endDate || today)
+    if (end < start) continue
+    const previous = ranges.at(-1)
+    if (previous && start <= previous.end + 1) {
+      previous.end = Math.max(end, previous.end)
+    } else {
+      ranges.push({ start, end })
+    }
+  }
+  return ranges
+}
+
+export function coveredDays(stays, today = todayIso()) {
+  return coveredRanges(stays, today).reduce((total, { start, end }) => total + end - start + 1, 0)
+}
+
+export function buildYearTotals(stays, today = todayIso()) {
+  const totals = new Map()
+  for (const range of coveredRanges(stays, today)) {
+    let start = range.start
+    while (start <= range.end) {
+      const year = isoFromOrdinal(start).slice(0, 4)
+      const end = Math.min(range.end, dateOrdinal(year + "-12-31"))
+      totals.set(year, (totals.get(year) || 0) + end - start + 1)
+      start = end + 1
+    }
+  }
+  return [...totals].reverse().map(([label, days]) => ({ label, days }))
+}
+
+function byDays(a, b) {
+  return b.days - a.days || a.label.localeCompare(b.label)
+}
+
+export function buildCountryTotals(stays, today = todayIso()) {
+  const totals = new Map()
+  for (const stay of stays) {
+    const country = canonicalPlaceName(stay.country)
+    totals.set(country, (totals.get(country) || 0) + daysForStay(stay, today))
+  }
+  return [...totals].map(([country, days]) => ({ label: country, country, days }))
+    .filter((item) => item.days > 0).sort(byDays)
+}
+
+export function buildAreaTotals(stays, today = todayIso()) {
+  return TRAVEL_AREAS.map((area) => {
+    const members = stays.filter((stay) => area.members.has(normalizeCountryKey(stay.country)))
+    const visited = new Set(members.filter((stay) => stay.startDate <= today)
+      .map((stay) => normalizeCountryKey(stay.country)))
+    return { label: area.name, area, visited, days: coveredDays(members, today) }
+  }).sort(byDays)
+}
+
+export function buildStats(stays, today = todayIso()) {
+  const current = new Set()
+  const upcoming = []
+  const thisYear = new Map()
+  const first = today.slice(0, 4) + "-01-01"
+  for (const stay of stays) {
+    const status = getStayStatus(stay, today)
+    if (status === "upcoming") {
+      upcoming.push(stay)
+      continue
+    }
+    if (status === "current") current.add(stay.country)
+    if (stay.endDate && stay.endDate < first) continue
+    if (!thisYear.has(stay.country)) thisYear.set(stay.country, [])
+    thisYear.get(stay.country).push({
+      startDate: stay.startDate < first ? first : stay.startDate,
+      endDate: status === "current" ? today : stay.endDate
+    })
+  }
+  return {
+    uniqueCountries: new Set(stays.map((stay) => stay.country)).size,
+    currentCountries: [...current],
+    nextStay: upcoming.sort((a, b) => compareDates(a.startDate, b.startDate))[0],
+    upcomingCount: upcoming.length,
+    countriesThisYear: thisYear.size,
+    topCountries: [...thisYear].map(([label, visits]) => ({ label, days: coveredDays(visits, today) }))
+      .sort(byDays).slice(0, 3)
+  }
+}
+
+function endOrdinal(stay) {
+  return stay.endDate ? dateOrdinal(stay.endDate) : Infinity
+}
+
+export function findOverlapWarnings(record, currentId, stays) {
+  const start = dateOrdinal(record.startDate)
+  const end = endOrdinal(record)
+  const warnings = []
+  for (const stay of stays) {
+    if (currentId != null && currentId === stay.id) continue
+    const days = Math.min(end, endOrdinal(stay)) - Math.max(start, dateOrdinal(stay.startDate)) + 1
+    if (days > 1) warnings.push({ stay, days })
+  }
+  return warnings.sort((a, b) => b.days - a.days || compareDates(a.stay.startDate, b.stay.startDate))
+}
+
+export function buildOverlapWarningMessage(
+  overlaps,
+  introduction = "This stay overlaps an existing stay by more than one day, so totals may double count days.",
+  action = "Save"
+) {
+  const shown = overlaps.slice(0, 3).map((overlap) => {
+    const duration = Number.isFinite(overlap.days)
+      ? `${formatNumber(overlap.days)} day${overlap.days === 1 ? "" : "s"} overlap`
+      : "open-ended overlap"
+    return `- ${countryLabel(overlap.stay.country)}, ${formatDateRange(overlap.stay)} (${duration})`
+  })
+  const extra = overlaps.length > shown.length
+    ? `\n- ${formatNumber(overlaps.length - shown.length)} more overlapping stay${overlaps.length - shown.length === 1 ? "" : "s"}`
+    : ""
+
+  return [
+    introduction,
+    "",
+    shown.join("\n") + extra,
+    "",
+    `${action} anyway?`
+  ].join("\n")
+}
+
+const byCountry = (a, b) => a.country.localeCompare(b.country)
+
+export function filterStays(stays, { search, status, sort, year }, today = todayIso()) {
+  const query = search.trim().toLowerCase()
+  const byDate = (a, b) => compareDates(a.startDate, b.startDate)
+    || compareDates(lastDate(a, today), lastDate(b, today))
+  const duration = (stay) => daysForStay(clipStayToYear(stay, year, today), today)
+  const order = {
+    newest: (a, b) => byDate(b, a) || byCountry(a, b),
+    oldest: (a, b) => byDate(a, b) || byCountry(a, b),
+    country: (a, b) => byCountry(a, b) || byDate(b, a),
+    days: (a, b) => duration(b) - duration(a) || byDate(b, a)
+  }
+  return stays.filter((stay) => (!query || stay.country.toLowerCase().includes(query)
+    || stay.notes?.toLowerCase().includes(query)) && (status === "all" || getStayStatus(stay, today) === status))
+    .sort(order[sort])
+}
+
+export function findDateGaps(stays) {
+  const ordered = [...stays].sort((a, b) => compareDates(a.startDate, b.startDate) || byCountry(a, b))
+  const gaps = []
+  let previous
+  let end = -Infinity
+  for (const stay of ordered) {
+    const start = dateOrdinal(stay.startDate)
+    if (previous && start > end + 1) {
+      gaps.push({ previous, next: stay, startDate: isoFromOrdinal(end + 1),
+        endDate: isoFromOrdinal(start - 1), days: start - end - 1 })
+    }
+    if (endOrdinal(stay) > end) {
+      end = endOrdinal(stay)
+      previous = stay
+    }
+  }
+  return gaps
+}
