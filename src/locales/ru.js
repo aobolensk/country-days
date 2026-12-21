@@ -190,6 +190,7 @@ export const messages = {
   "Edit stay": "Изменить поездку",
   "Save changes": "Сохранить",
   "Could not save the stay.": "Не удалось сохранить поездку.",
+  "Loading stays...": "Загрузка поездок...",
   "Loading world map...": "Загрузка карты мира...",
   "The map could not load. Check your connection and retry.": "Не удалось загрузить карту. Проверьте подключение и повторите попытку.",
   "{visited} visited, {upcoming} with upcoming stays, {days} spent through today.": "Посещено: {visited}. В планах: {upcoming}. По сегодняшний день: {days}.",

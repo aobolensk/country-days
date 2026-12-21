@@ -190,6 +190,7 @@ export const messages = {
   "Edit stay": "编辑行程",
   "Save changes": "保存更改",
   "Could not save the stay.": "无法保存行程。",
+  "Loading stays...": "正在加载行程...",
   "Loading world map...": "正在加载世界地图...",
   "The map could not load. Check your connection and retry.": "无法加载地图。请检查网络连接后重试。",
   "{visited} visited, {upcoming} with upcoming stays, {days} spent through today.": "已到访{visited}，计划前往 {upcoming} 个地点，截至今天共停留{days}。",

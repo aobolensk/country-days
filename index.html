@@ -56,7 +56,9 @@
         </div>
       </div>
 
-      <main id="dashboardPage" aria-label="Travel overview">
+      <p class="muted-text" id="loadingStatus" role="status" aria-live="polite">Loading stays...</p>
+
+      <main id="dashboardPage" aria-label="Travel overview" hidden>
         <section class="stats-grid" aria-label="Summary">
           <a class="panel stat-card preview" href="#countries">
             <h2><span class="stat-icon blue"><svg class="icon" aria-hidden="true"><use href="icons/ui.svg#globe"/></svg></span>Countries logged<svg class="icon" aria-hidden="true"><use href="icons/ui.svg#arrow"/></svg></h2>

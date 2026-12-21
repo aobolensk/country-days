@@ -18,6 +18,7 @@ const showDashboard = setupDashboard((stay) => syncEngine.deleteStay(stay))
 const showCalendar = setupCalendar()
 const showCountries = setupCountries()
 let stays = []
+let loaded = false
 let syncEngine
 let startupError = ""
 
@@ -52,6 +53,7 @@ async function init() {
       })],
       async onChange() {
         stays = await db.stays.toArray()
+        loaded = true
         const previous = yearFilter.value
         const years = getAvailableYears(stays)
         yearFilter.replaceChildren(yearFilter.options[0], ...years.map((year) => new Option(year, year)))
@@ -72,6 +74,7 @@ async function init() {
     startupError = error.message || "Could not open IndexedDB in this browser."
     byId("startupError").textContent = t(startupError)
     byId("startupError").hidden = false
+    renderPage()
   }
 }
 
@@ -81,8 +84,10 @@ function renderPage() {
   const page = Object.hasOwn(titles, route) ? route : "dashboard"
   const title = t(titles[page])
   const openingMap = page === "map" && byId("mapPage").hidden
+  const waiting = !loaded && !startupError && page !== "settings"
+  byId("loadingStatus").hidden = !waiting
   for (const name of Object.keys(titles)) {
-    byId(name + "Page").hidden = name !== page
+    byId(name + "Page").hidden = name !== page || waiting
   }
   document.querySelectorAll(".topbar [aria-current]").forEach((link) => link.removeAttribute("aria-current"))
   byId(page === "settings" ? "accountLink" : page + "Link").setAttribute("aria-current", "page")
@@ -90,6 +95,7 @@ function renderPage() {
   byId("pageHeader").hidden = page === "settings" || page === "map"
   yearFilter.parentElement.hidden = page === "countries"
   byId("pageTitle").textContent = title
+  if (waiting) return
   if (page === "dashboard") showDashboard(stays, yearFilter.value)
   if (page === "calendar") showCalendar(stays, yearFilter.value)
   if (openingMap && code) window.scrollTo(0, 0)
