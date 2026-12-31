@@ -7,7 +7,7 @@ import { todayIso } from "./src/dates.js"
 import { openEditor, setupEditor } from "./src/editor.js"
 import { count, t } from "./src/i18n.js"
 import { setupMap, showMap } from "./src/map.js"
-import { getAvailableYears } from "./src/stays.js"
+import { findDayTripSplits, getAvailableYears } from "./src/stays.js"
 import { byId, setupLanguage, showToast } from "./src/ui.js"
 
 const titles = {
@@ -48,6 +48,7 @@ async function init() {
 
     const clientId = document.querySelector('meta[name="google-client-id"]').content
     syncEngine = new window.CountryDaysSync(db, {
+      findDayTripSplits,
       providers: [new window.GoogleDriveProvider({
         clientId: clientId === "$GOOGLE_CLIENT_ID" ? "" : clientId
       })],

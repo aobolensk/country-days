@@ -101,6 +101,7 @@ async function device(t, drive, options = {}) {
     clientId: options.clientId === undefined ? "test-client" : options.clientId
   })];
   const sync = new window.CountryDaysSync(db, {
+    findDayTripSplits: (await import("../src/stays.js")).findDayTripSplits,
     providers,
     onChange: async () => {}, onStatus: (value) => { status = value; }
   });
@@ -144,6 +145,92 @@ test("migration preserves existing stays and CSV imports become sync changes", a
   assert.equal(await target.db.syncChanges.count(), 2);
   assert.equal(target.status.pending, 2);
 });
+
+function staysIn({ db }, country) {
+  return db.stays.where("country").equals(country).sortBy("startDate")
+}
+
+test("day trips create independent stays that sync without splitting again", async (t) => {
+  const drive = cloud()
+  const a = await device(t, drive)
+  const b = await device(t, drive)
+  const stay = { country: "Place A", startDate: "2000-06-01", endDate: "2000-06-05", notes: "Test note" }
+  const trip = (day) => ({ country: "Place B", startDate: day, endDate: day, notes: "" })
+  await a.sync.saveStay(stay)
+  const saved = await a.db.stays.toCollection().first()
+  await a.sync.saveStay(trip("2000-06-03"))
+  await a.sync.saveStay(trip("2000-06-02"))
+  const parts = await staysIn(a, stay.country)
+  assert.deepEqual(parts.map(({ startDate, endDate }) => [startDate, endDate]), [
+    ["2000-06-01", "2000-06-02"], ["2000-06-02", "2000-06-03"], ["2000-06-03", "2000-06-05"]
+  ])
+  assert.equal(parts[0].syncId, saved.syncId)
+  assert.equal(new Set(parts.map((part) => part.syncId)).size, 3)
+  assert.ok(parts.every((part) => part.notes === stay.notes))
+  await authorize(a)
+  await authorize(b)
+  assert.equal(await b.db.stays.count(), 5)
+  assert.equal(await b.db.syncChanges.count(), await a.db.syncChanges.count())
+  await a.sync.saveStay({ ...parts[1], notes: "Edited" }, parts[1])
+  await a.sync.deleteStay(parts[2])
+  await synchronize(a, b)
+  const remaining = await staysIn(b, stay.country)
+  assert.deepEqual(remaining.map((part) => part.notes), [stay.notes, "Edited"])
+  assert.equal(await b.db.stays.count(), 4)
+  const [dayTrip] = await staysIn(b, "Place B")
+  await b.sync.deleteStay(dayTrip)
+  const { buildPlaceVisits } = await import("../src/stays.js")
+  const place = buildPlaceVisits(await b.db.stays.toArray()).get("place a")
+  assert.equal(place.visits.length, 2)
+  assert.equal(place.days, 3)
+})
+
+test("existing and imported day trips split stays once", async (t) => {
+  const name = randomUUID()
+  const old = new Dexie(name, { indexedDB, IDBKeyRange })
+  old.version(1).stores({ stays: "++id,country,startDate,endDate,createdAt,updatedAt" })
+  const now = new Date().toISOString()
+  const stay = { country: "Place A", startDate: "2001-01-01", endDate: "", notes: "", createdAt: now, updatedAt: now }
+  const trip = (day) => ({ ...stay, country: "Place B", startDate: day, endDate: day })
+  await old.stays.bulkAdd([trip("2001-01-03"), stay])
+  old.close()
+  const target = await device(t, cloud(), { name })
+  assert.equal(await target.db.stays.count(), 3)
+  await target.sync.importStays([trip("2001-01-04")])
+  const count = await target.db.syncChanges.count()
+  const reopened = await device(t, cloud(), { name })
+  const parts = await staysIn(reopened, stay.country)
+  assert.deepEqual(parts.map((part) => part.endDate), ["2001-01-03", "2001-01-04", ""])
+  assert.equal(await reopened.db.syncChanges.count(), count)
+})
+
+test("extending a stay back across a day trip preserves the original return stay", async (t) => {
+  const target = await device(t, cloud())
+  const stay = { country: "Place A", startDate: "2001-01-03", endDate: "2001-01-05", notes: "" }
+  await target.sync.saveStay(stay)
+  const saved = await target.db.stays.toCollection().first()
+  await target.sync.saveStay({ ...stay, country: "Place B", endDate: stay.startDate })
+  await target.sync.saveStay({ ...stay, startDate: "2001-01-01" }, saved)
+  const parts = await staysIn(target, stay.country)
+  assert.deepEqual(parts.map((part) => part.endDate), ["2001-01-03", "2001-01-05"])
+})
+
+test("a split survives a deleted stay with matching dates on both devices", async (t) => {
+  const drive = cloud()
+  const a = await device(t, drive)
+  const b = await device(t, drive)
+  const stay = { country: "Place A", startDate: "2001-01-03", endDate: "2001-01-05", notes: "" }
+  await a.sync.saveStay(stay)
+  await a.sync.deleteStay(await a.db.stays.toCollection().first())
+  await a.sync.saveStay({ ...stay, startDate: "2001-01-01" })
+  await a.sync.saveStay({ ...stay, country: "Place B", endDate: stay.startDate })
+  await authorize(a)
+  await authorize(b)
+  for (const target of [a, b]) {
+    const parts = await staysIn(target, stay.country)
+    assert.deepEqual(parts.map((part) => part.endDate), ["2001-01-03", "2001-01-05"])
+  }
+})
 
 test("an empty phone downloads desktop data without uploading an empty snapshot", async (t) => {
   const drive = cloud();

@@ -91,11 +91,37 @@ function byDays(a, b) {
   return a.area ? compareNames(t(a.label), t(b.label)) : compareCountries(a.label, b.label)
 }
 
+const placeKey = (stay) => normalizeCountryKey(canonicalPlaceName(stay.country))
+
+// Count the shared date once for the two stays on either side of a day trip.
+function countryDayCounter(stays) {
+  const destinations = new Map()
+  const departures = new Map()
+  for (const stay of stays) {
+    if (!stay.endDate) continue
+    const country = placeKey(stay)
+    const key = stay.endDate + country
+    if (!departures.has(key) || stay.startDate < stay.endDate) departures.set(key, stay)
+    if (stay.startDate !== stay.endDate) continue
+    if (!destinations.has(stay.startDate)) destinations.set(stay.startDate, [])
+    destinations.get(stay.startDate).push(country)
+  }
+  return (stay, days) => {
+    const country = placeKey(stay)
+    const departure = departures.get(stay.startDate + country)
+    if (!days || !departure || departure === stay) return days
+    const dayTrip = destinations.get(stay.startDate)?.some((place) => place !== country)
+    return stay.returnDate === stay.startDate || dayTrip ? days - 1 : days
+  }
+}
+
 export function buildCountryTotals(stays, today = todayIso()) {
   const totals = new Map()
+  const countDays = countryDayCounter(stays)
   for (const stay of stays) {
     const country = canonicalPlaceName(stay.country)
-    totals.set(country, (totals.get(country) || 0) + daysForStay(stay, today))
+    const days = countDays(stay, daysForStay(stay, today))
+    totals.set(country, (totals.get(country) || 0) + days)
   }
   return [...totals].map(([country, days]) => ({ label: country, country, days }))
     .filter((item) => item.days > 0).sort(byDays)
@@ -107,6 +133,7 @@ function emptyPlace(country, code) {
 
 export function buildPlaceVisits(stays, today = todayIso()) {
   const totals = new Map()
+  const countDays = countryDayCounter(stays)
   for (const stay of stays) {
     const code = placeCode(stay.country)
     const key = code || normalizeCountryKey(stay.country)
@@ -121,7 +148,7 @@ export function buildPlaceVisits(stays, today = todayIso()) {
     const days = daysBetweenInclusive(stay.startDate, end)
     item.visits.push(stay)
     if (status === "current") item.currentCount++
-    item.days += days
+    item.days += countDays(stay, days)
     item.longest = Math.max(item.longest, days)
     if (!item.first || stay.startDate < item.first) item.first = stay.startDate
     if (end > item.last) item.last = end
@@ -232,6 +259,29 @@ export function buildOverlapWarningMessage(
 }
 
 const byCountry = (a, b) => compareCountries(a.country, b.country)
+
+// The surrounding stay ends and resumes on the day of each excursion.
+export function findDayTripSplits(stays, today = todayIso()) {
+  const ordered = [...stays].sort((a, b) => compareDates(a.startDate, b.startDate))
+  const splits = new Map()
+  for (const [index, stay] of ordered.entries()) {
+    const end = lastDate(stay, today)
+    let startDate = stay.startDate
+    const parts = []
+    for (let i = index + 1; i < ordered.length; i++) {
+      const trip = ordered[i]
+      if (trip.startDate >= end) break
+      if (trip.startDate !== trip.endDate || trip.startDate === startDate) continue
+      if (placeKey(trip) === placeKey(stay)) continue
+      parts.push({ startDate, endDate: trip.startDate })
+      startDate = trip.startDate
+    }
+    if (!parts.length) continue
+    parts.push({ startDate, endDate: stay.endDate })
+    splits.set(stay, parts)
+  }
+  return splits
+}
 
 export function filterStays(stays, { search, status, sort, year }, today = todayIso()) {
   const query = search.trim().toLowerCase()

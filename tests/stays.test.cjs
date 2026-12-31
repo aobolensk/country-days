@@ -97,6 +97,64 @@ test("a nested stay does not shorten coverage when finding date gaps", () => {
   }])
 })
 
+const dayTrip = (country, date) => visit(country, date, date)
+
+test("consecutive day trips split one stay at both transfer dates", () => {
+  const stay = visit("Place A", "2000-06-01", "2000-06-05")
+  const first = dayTrip("Place B", "2000-06-02")
+  const second = dayTrip("Place C", "2000-06-03")
+  const splits = stays.findDayTripSplits([second, stay, first], today)
+  assert.equal(splits.size, 1)
+  assert.deepEqual(splits.get(stay), [
+    { startDate: "2000-06-01", endDate: "2000-06-02" },
+    { startDate: "2000-06-02", endDate: "2000-06-03" },
+    { startDate: "2000-06-03", endDate: "2000-06-05" }
+  ])
+  const parts = splits.get(stay).map((dates) => ({ ...stay, ...dates }))
+  const records = [second, ...parts, first]
+  assert.equal(stays.findDayTripSplits(records, today).size, 0)
+  assert.equal(stays.buildCountryTotals(records, today)[0].days, 5)
+  const place = stays.buildPlaceVisits(records, today).get("place a")
+  assert.deepEqual(place.visits, parts)
+  assert.equal(place.longest, 3)
+  assert.equal(place.days, 5)
+  const rows = stays.filterStays(records, { sort: "oldest", status: "all", search: "" }, today)
+  assert.deepEqual(rows, [parts[0], first, parts[1], second, parts[2]])
+})
+
+test("a year boundary on a day trip counts once in each country", () => {
+  const records = [
+    visit("Place A", "2023-12-29", "2023-12-31"), dayTrip("Place B", "2023-12-31"),
+    visit("Place A", "2023-12-31", "2024-01-02")
+  ]
+  const inYear = records.map((stay) => stays.clipStayToYear(stay, "2023", today))
+  assert.deepEqual(stays.buildCountryTotals(inYear, today).map((item) => item.days), [3, 1])
+})
+
+test("only distinct interior dates in other countries split a stay", () => {
+  const stay = visit("Macao", "2024-02-25", "2024-03-01")
+  const records = [
+    stay, dayTrip("China", "2024-02-25"), dayTrip("China", "2024-03-01"),
+    dayTrip("MACAU", "2024-02-26"), visit("Japan", "2024-02-27", "2024-02-28"),
+    dayTrip("China", "2024-02-29"), dayTrip("Japan", "2024-02-29")
+  ]
+  const splits = stays.findDayTripSplits(records, today)
+  assert.equal(splits.size, 1)
+  assert.deepEqual(splits.get(stay), [
+    { startDate: "2024-02-25", endDate: "2024-02-29" },
+    { startDate: "2024-02-29", endDate: "2024-03-01" }
+  ])
+})
+
+test("an open stay keeps its open end and ignores future day trips", () => {
+  const stay = visit("Place A", "2023-12-29")
+  const records = [stay, dayTrip("Place B", "2023-12-31"), dayTrip("Place C", "2024-03-05")]
+  assert.deepEqual(stays.findDayTripSplits(records, today).get(stay), [
+    { startDate: "2023-12-29", endDate: "2023-12-31" },
+    { startDate: "2023-12-31", endDate: "" }
+  ])
+})
+
 test("duration sorting uses only the selected year and keeps full dates for editing", () => {
   const long = visit("Spain", "2023-11-03", "2024-01-01")
   const short = visit("France", "2024-01-02", "2024-01-03")

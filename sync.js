@@ -14,8 +14,10 @@
     };
   }
 
-  function wireChange(change) {
-    return { id: change.id, stayId: change.stayId, parents: change.parents, record: change.record };
+  function wireChange({ id, stayId, parents, record, splitFrom }) {
+    const change = { id, stayId, parents, record }
+    if (splitFrom) change.splitFrom = splitFrom
+    return change
   }
 
   function makeChange(stayId, parents, record) {
@@ -34,6 +36,10 @@
     ]);
   }
 
+  function hasConflict(versions, current = versions[0]?.record) {
+    return versions.some(({ record }) => record !== current && contentKey(record) !== contentKey(current))
+  }
+
   function groupChanges(changes) {
     const groups = new Map();
     for (const change of changes) {
@@ -47,6 +53,7 @@
 
   function canonicalizeChanges(changes) {
     const groups = groupChanges(changes);
+    const byId = new Map(changes.map((change) => [change.id, change]));
     const byContent = new Map();
     const aliases = new Map();
 
@@ -55,7 +62,11 @@
       if (!roots.length || roots.some((change) => change.record === null)) {
         continue;
       }
-      const signatures = new Set(roots.map((change) => contentKey(change.record)));
+      // A new segment must not merge into an older edit or deletion with the same dates.
+      const signatures = new Set(roots.map((change) => {
+        const source = byId.get(change.splitFrom)
+        return JSON.stringify([contentKey(change.record), source && contentKey(source.record)])
+      }))
       if (signatures.size !== 1) {
         continue;
       }
@@ -76,7 +87,6 @@
       }
     }
 
-    const byId = new Map(changes.map((change) => [change.id, change]));
     const canonicalId = (stayId) => {
       let current = stayId;
       const seen = new Set();
@@ -111,8 +121,7 @@
     const equivalentRoots = new Map();
     for (const [stayId, history] of groupChanges(remapped)) {
       const roots = history.filter((change) => !change.parents.length);
-      if (roots.length < 2 || roots.some((change) => change.record === null)
-        || new Set(roots.map((change) => contentKey(change.record))).size !== 1) {
+      if (roots.length < 2 || roots.some((change) => change.record === null) || hasConflict(roots)) {
         continue;
       }
       equivalentRoots.set(stayId, roots.map((change) => change.id));
@@ -136,15 +145,19 @@
       && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
   }
 
+  function validId(value) {
+    return typeof value === "string" && UUID.test(value)
+  }
+
   function parseDocument(document) {
     if (!document || document.format !== "country-days" || document.version !== 1
       || !Array.isArray(document.changes)) {
       throw new Error("Unsupported sync file. Local data has not been replaced.");
     }
     return document.changes.map((change) => {
-      if (!change || typeof change.id !== "string" || !UUID.test(change.id)
-        || typeof change.stayId !== "string" || !UUID.test(change.stayId)
-        || !Array.isArray(change.parents) || change.parents.some((id) => typeof id !== "string" || !UUID.test(id))
+      if (!change || !validId(change.id) || !validId(change.stayId)
+        || !Array.isArray(change.parents) || !change.parents.every(validId)
+        || (change.splitFrom !== undefined && !validId(change.splitFrom))
         || new Set(change.parents).size !== change.parents.length) {
         throw new Error("Invalid sync history.");
       }
@@ -157,7 +170,7 @@
         throw new Error("Invalid stay in sync data. Local data has not been replaced.");
       }
       return {
-        id: change.id, stayId: change.stayId, parents: [...change.parents],
+        ...wireChange(change), parents: [...change.parents],
         record: record === null ? null : recordData(record), uploaded: true
       };
     });
@@ -169,6 +182,9 @@
     const remaining = new Map();
     const queue = [];
     for (const change of changes) {
+      if (change.splitFrom && !byId.get(change.splitFrom)?.record) {
+        throw new Error("Incomplete sync history. Try syncing again.")
+      }
       remaining.set(change.id, change.parents.length);
       if (!change.parents.length) {
         queue.push(change.id);
@@ -286,6 +302,32 @@
     }
 
     async project(stayIds) {
+      const histories = await this.projectChanges(stayIds)
+      const stays = await this.db.stays.toArray()
+      const settled = stays.filter((stay) => {
+        if (stay.revisionIds.length === 1) return true
+        return !hasConflict(heads(histories.get(stay.syncId)), stay)
+      })
+      const splits = this.options.findDayTripSplits(settled)
+      if (!splits.size) return
+
+      const now = new Date().toISOString()
+      const changes = []
+      for (const [stay, parts] of splits) {
+        const [first, ...returns] = parts
+        const record = recordData({ ...stay, updatedAt: now })
+        changes.push(makeChange(stay.syncId, stay.revisionIds, { ...record, ...first }))
+        for (const dates of returns) {
+          const change = makeChange(crypto.randomUUID(), [], { ...record, ...dates, createdAt: now })
+          change.splitFrom = stay.revisionIds[0]
+          changes.push(change)
+        }
+      }
+      await this.db.syncChanges.bulkAdd(changes)
+      await this.projectChanges(changes.map((change) => change.stayId))
+    }
+
+    async projectChanges(stayIds) {
       const changes = await this.db.syncChanges.toArray();
       const { changes: normalized, aliases } = canonicalizeChanges(changes);
       const grouped = groupChanges(normalized);
@@ -299,13 +341,16 @@
         }
       }
       for (const syncId of affected) {
-        const versions = heads(grouped.get(syncId) || []);
+        const history = grouped.get(syncId) || []
+        const versions = heads(history)
         const visible = versions.find((change) => change.record !== null);
         const existing = await this.db.stays.where("syncId").equals(syncId).first();
         if (visible) {
           const stay = {
             ...visible.record, syncId, revisionIds: versions.map((change) => change.id)
           };
+          const split = history.find((change) => change.splitFrom)
+          if (split?.record?.country === stay.country) stay.returnDate = split.record.startDate
           if (existing) {
             await this.db.stays.put({ ...stay, id: existing.id });
           } else {
@@ -315,6 +360,7 @@
           await this.db.stays.delete(existing.id);
         }
       }
+      return grouped
     }
 
     async saveStay(record, existing) {
@@ -361,7 +407,7 @@
       const { changes } = canonicalizeChanges(await this.db.syncChanges.toArray());
       for (const [stayId, history] of groupChanges(changes)) {
         const versions = heads(history);
-        if (new Set(versions.map((change) => contentKey(change.record))).size > 1) {
+        if (hasConflict(versions)) {
           conflicts.push({ stayId, versions });
         }
       }
